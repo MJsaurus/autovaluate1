@@ -190,6 +190,81 @@ export function validatePayload(b) {
   return p;
 }
 
+// ---------- usage limits (strict, fail closed) ----------
+/* Every MarketCheck call is gated by: Turnstile (bot check), a per-visitor daily limit, and hard
+   daily/monthly ceilings on actual MarketCheck calls. Counts live in the USAGE KV namespace.
+   If USAGE or the Turnstile secret is missing, or counting fails, we refuse rather than spend.
+   Defaults can be overridden with env vars of the same names. */
+export const LIMIT_DEFAULTS = {
+  ESTIMATES_PER_IP_PER_DAY: 3,
+  TRIMS_PER_IP_PER_DAY: 10,
+  MC_CALLS_PER_DAY: 30,
+  MC_CALLS_PER_MONTH: 300,
+};
+function limit(env, name) {
+  const n = Number(env[name]);
+  return Number.isFinite(n) && n >= 0 ? n : LIMIT_DEFAULTS[name];
+}
+const today = () => new Date().toISOString().slice(0, 10);
+const thisMonth = () => new Date().toISOString().slice(0, 7);
+async function visitorId(request) {
+  const ip = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For') || 'unknown';
+  const bytes = new TextEncoder().encode('autovaluate:' + ip);
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hash)).slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+async function readCount(kv, key) { return Number(await kv.get(key)) || 0; }
+
+export class LimitError extends Error {
+  constructor(status, http) { super(status); this.status = status; this.http = http; }
+}
+
+/* Gate one request: Turnstile + per-visitor daily cap. kind = 'estimate' | 'trims'. */
+export async function guardRequest(context, kind, token) {
+  const env = context.env;
+  if (!env.MARKETCHECK_API_KEY || !env.USAGE || !env.TURNSTILE_SECRET_KEY) throw new LimitError('unavailable', 503);
+  if (!token) throw new LimitError('verify_failed', 403);
+  const form = new FormData();
+  form.append('secret', env.TURNSTILE_SECRET_KEY);
+  form.append('response', String(token).slice(0, 2048));
+  const ip = context.request.headers.get('CF-Connecting-IP');
+  if (ip) form.append('remoteip', ip);
+  let verified = false;
+  try {
+    const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: form });
+    verified = (await r.json()).success === true;
+  } catch (e) { verified = false; }
+  if (!verified) throw new LimitError('verify_failed', 403);
+
+  const cap = limit(env, kind === 'estimate' ? 'ESTIMATES_PER_IP_PER_DAY' : 'TRIMS_PER_IP_PER_DAY');
+  const key = 'ip:' + kind + ':' + today() + ':' + (await visitorId(context.request));
+  try {
+    const n = await readCount(env.USAGE, key);
+    if (n >= cap) throw new LimitError('rate_limited', 429);
+    await env.USAGE.put(key, String(n + 1), { expirationTtl: 2 * 86400 });
+  } catch (e) {
+    if (e instanceof LimitError) throw e;
+    throw new LimitError('unavailable', 503); // counting failed: fail closed
+  }
+}
+
+/* Reserve one real MarketCheck call against the daily and monthly ceilings. */
+async function reserveMarketCheckCall(context) {
+  const env = context.env;
+  const dayKey = 'mc:day:' + today(), monthKey = 'mc:month:' + thisMonth();
+  try {
+    const [d, m] = await Promise.all([readCount(env.USAGE, dayKey), readCount(env.USAGE, monthKey)]);
+    if (d >= limit(env, 'MC_CALLS_PER_DAY') || m >= limit(env, 'MC_CALLS_PER_MONTH')) throw new LimitError('capacity', 503);
+    await Promise.all([
+      env.USAGE.put(dayKey, String(d + 1), { expirationTtl: 3 * 86400 }),
+      env.USAGE.put(monthKey, String(m + 1), { expirationTtl: 40 * 86400 }),
+    ]);
+  } catch (e) {
+    if (e instanceof LimitError) throw e;
+    throw new LimitError('unavailable', 503);
+  }
+}
+
 // ---------- MarketCheck (server-side only) ----------
 export function mcHost(key) {
   return key.startsWith('mc_test_') ? 'https://api.sandbox.marketcheck.com' : 'https://api.marketcheck.com';
@@ -200,6 +275,7 @@ export async function mcGet(context, path, params, ttlSeconds) {
   const cacheKey = new Request(new URL(context.request.url).origin + '/__mc' + path + '?' + qs.toString());
   let cache = null;
   try { cache = caches.default; const hit = await cache.match(cacheKey); if (hit) return hit.json(); } catch (e) { cache = null; }
+  await reserveMarketCheckCall(context);
   qs.set('api_key', key);
   const r = await fetch(mcHost(key) + path + '?' + qs.toString(), { headers: { Accept: 'application/json' } });
   if (!r.ok) { const err = new Error('MarketCheck ' + r.status); err.status = r.status; throw err; }
@@ -219,6 +295,8 @@ export async function onRequestPost(context) {
   try { body = await context.request.json(); } catch (e) { return json({ status: 'invalid' }, 400); }
   const p = validatePayload(body);
   if (!p) return json({ status: 'invalid' }, 400);
+  try { await guardRequest(context, 'estimate', body.turnstileToken); }
+  catch (e) { return json({ status: e.status || 'unavailable' }, e.http || 503); }
 
   const v = p.vehicle, m = p.mileage;
   const search = (extra) => mcGet(context, '/v2/search/car/active', Object.assign({
@@ -240,6 +318,7 @@ export async function onRequestPost(context) {
     }
     return json(computeEstimate(p, sel));
   } catch (e) {
-    return json({ status: 'unavailable' }, e.status === 422 ? 422 : 502);
+    if (e instanceof LimitError) return json({ status: e.status }, e.http);
+    return json({ status: 'unavailable' }, 502);
   }
 }

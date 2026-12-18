@@ -18,6 +18,45 @@
 
   var state = { type: 'dv', entry: 'vin', vehicle: null, answers: {} };
 
+  /* ---------- bot check (Cloudflare Turnstile) ----------
+     Every request that can cost a MarketCheck call carries a fresh, single-use token.
+     Usually invisible; a checkbox appears only if Cloudflare wants an interaction. */
+  var ts = { id: null, ready: null, chain: Promise.resolve() };
+  ts.ready = fetch('/api/config').then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; })
+    .then(function (cfg) {
+      if (!cfg || !cfg.turnstileSiteKey) return false;
+      return new Promise(function (resolve) {
+        var tries = 0;
+        (function wait() {
+          if (window.turnstile) {
+            ts.id = window.turnstile.render('#ts-box', {
+              sitekey: cfg.turnstileSiteKey, execution: 'execute', appearance: 'interaction-only',
+              callback: function (t) { if (ts.pending) { ts.pending(t); ts.pending = null; } },
+              'error-callback': function () { if (ts.pending) { ts.pending(null); ts.pending = null; } }
+            });
+            return resolve(true);
+          }
+          if (++tries > 100) return resolve(false);
+          setTimeout(wait, 100);
+        })();
+      });
+    });
+  function getToken() {
+    var next = ts.chain.then(function () {
+      return ts.ready.then(function (ok) {
+        if (!ok || ts.id === null) return null;
+        return new Promise(function (resolve) {
+          ts.pending = resolve;
+          window.turnstile.reset(ts.id);
+          window.turnstile.execute(ts.id);
+          setTimeout(function () { if (ts.pending === resolve) { ts.pending = null; resolve(null); } }, 45000);
+        });
+      });
+    });
+    ts.chain = next.catch(function () {});
+    return next;
+  }
+
   /* ---------- helpers ---------- */
   function displayMake(raw) {
     if (!raw) return '';
@@ -111,7 +150,11 @@
   function loadTrims(v) {
     var qs = 'year=' + encodeURIComponent(v.year) + '&make=' + encodeURIComponent(v.make) + '&model=' + encodeURIComponent(v.model);
     $('#trim-hint').textContent = 'Loading trims…';
-    fetch('/api/trims?' + qs).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(function (d) {
+    getToken().then(function (token) {
+      if (!token) return null;
+      return fetch('/api/trims?' + qs, { headers: { 'X-Turnstile-Token': token } })
+        .then(function (r) { return r.ok ? r.json() : null; });
+    }).catch(function () { return null; }).then(function (d) {
       if (state.vehicle !== v) return;
       $('#trim-hint').textContent = 'We’ll confirm your exact trim in your report.';
       if (!d || d.status !== 'ok' || !d.trims || !d.trims.length) return;
@@ -296,12 +339,15 @@
 
   /* Preliminary estimate from our server function (which calls MarketCheck). null = unavailable. */
   function getEstimate(p) {
-    return fetch('/api/estimate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) })
-      .then(function (r) {
-        var ct = r.headers.get('content-type') || '';
-        return ct.indexOf('application/json') !== -1 ? r.json() : null;
-      })
-      .catch(function () { return null; });
+    return getToken().then(function (token) {
+      if (!token) return { status: 'verify_failed' };
+      var body = Object.assign({}, p, { turnstileToken: token });
+      return fetch('/api/estimate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        .then(function (r) {
+          var ct = r.headers.get('content-type') || '';
+          return ct.indexOf('application/json') !== -1 ? r.json() : null;
+        });
+    }).catch(function () { return null; });
   }
 
   function hideResult() { $('#est-result').hidden = true; }
@@ -311,6 +357,18 @@
     if (!est || est.status === 'unavailable') {
       return '<h4>Live market pricing is being connected.</h4>' +
         '<p>Your vehicle details are complete. Preliminary estimates will appear here as soon as live market data is connected.</p>';
+    }
+    if (est.status === 'rate_limited') {
+      return '<h4>You’ve reached today’s limit for free estimates.</h4>' +
+        '<p>To keep this service free, each visitor can run a few estimates per day. Please try again tomorrow.</p>';
+    }
+    if (est.status === 'capacity') {
+      return '<h4>Free estimates are paused for now.</h4>' +
+        '<p>We’ve reached our limit for live market lookups. Please try again later.</p>';
+    }
+    if (est.status === 'verify_failed') {
+      return '<h4>We couldn’t verify your request.</h4>' +
+        '<p>Please refresh the page and try again. If it keeps happening, try a different browser.</p>';
     }
     if (est.status === 'invalid') {
       return '<h4>Something didn’t go through.</h4><p>Please check your details and try again.</p>';

@@ -60,6 +60,8 @@ dialog{width:min(460px,90vw);border:1px solid #d7e1e5;border-radius:12px;padding
 .decoded strong{font-family:Manrope,Inter,sans-serif;font-size:17px;letter-spacing:-.4px}
 .decoded button{background:none;border:0;color:#234d60;font-weight:700;font-size:13px;padding:0}
 .est-submit{width:100%;margin-top:6px;font-size:15px}
+.ts-box{display:flex;justify-content:center}
+.ts-box iframe{margin-bottom:14px}
 .est-note{font-size:12px;color:#62757e;text-align:center;margin-top:13px}
 .est-result{border-top:1px solid #e1e7e9;padding:36px 42px 40px;background:#fbfcfc}
 .est-result .eyebrow{margin-bottom:10px}
