@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Free Estimate | AutoValuate</title>
+<meta name="description" content="Get a free preliminary diminished value or total loss estimate based on real market data. No email required.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&family=Manrope:wght@700&display=swap">
+<link rel="preconnect" href="https://vpic.nhtsa.dot.gov">
+<link rel="stylesheet" href="/assets/css/site.css">
+</head>
+<body>
+<header class="top est-top"><div class="wrap nav"><a href="/" class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>AutoValuate</a><nav class="navlinks"><a href="/#diminished-value">Diminished Value</a><a href="/#total-loss">Total Loss</a><a href="/#how-it-works">How It Works</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a></nav></div></header>
+<main>
+<section class="est-head"><div class="wrap"><div class="eyebrow dark-label">Free preliminary estimate</div><h1>See what the market says about your vehicle.</h1><p class="lead">Takes about a minute. No email required, no obligation.</p></div></section>
+<section class="est-body"><div class="wrap">
+<div class="est-card">
+  <div class="est-tabs" role="tablist" aria-label="Report type">
+    <button class="est-tab on" role="tab" aria-selected="true" data-type="dv">Diminished value</button>
+    <button class="est-tab" role="tab" aria-selected="false" data-type="tl">Total loss valuation</button>
+  </div>
+
+  <form class="est-form" id="est-form" novalidate>
+    <h2>Your vehicle</h2>
+    <div class="seg entry-toggle" data-name="entry" role="group" aria-label="How to enter your vehicle">
+      <button type="button" class="on" data-value="vin">Enter VIN</button>
+      <button type="button" data-value="manual">I don’t have my VIN</button>
+    </div>
+
+    <div id="entry-vin">
+      <div class="field" id="f-vin">
+        <label for="vin">VIN</label>
+        <input id="vin" name="vin" maxlength="17" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="17 characters">
+        <div class="hint">Found on your registration, insurance card, or the driver-side dashboard. We decode the year, make, and model.</div>
+        <div class="decoded" id="vin-decoded" hidden><span><strong id="vin-label"></strong></span><button type="button" id="vin-clear">Change</button></div>
+      </div>
+    </div>
+
+    <div id="entry-manual" hidden>
+      <div class="row2">
+        <div class="field" id="f-year"><label for="year">Year</label><select id="year"><option value="">Select year</option></select></div>
+        <div class="field" id="f-make"><label for="make">Make</label><select id="make"><option value="">Select make</option></select></div>
+      </div>
+      <div class="field" id="f-model"><label for="model">Model</label><select id="model" disabled><option value="">Select year and make first</option></select></div>
+    </div>
+
+    <div class="field" id="f-trim">
+      <label for="trim">Trim <span class="opt">(optional)</span></label>
+      <select id="trim" disabled><option value="">Select your vehicle first</option></select>
+      <div class="hint" id="trim-hint">We’ll confirm your exact trim in your report.</div>
+    </div>
+
+    <div class="row2">
+      <div class="field" id="f-mileage"><label for="mileage">Mileage at time of loss</label><input id="mileage" inputmode="numeric" autocomplete="off" placeholder="42,000"></div>
+      <div class="field" id="f-zip"><label for="zip">ZIP code</label><input id="zip" inputmode="numeric" maxlength="5" autocomplete="postal-code" placeholder="75201"></div>
+    </div>
+
+    <div class="est-rule"></div>
+
+    <div id="incident-dv">
+      <h2>About the accident</h2>
+      <div class="field" id="f-fault"><div class="label">Were you at fault?</div>
+        <div class="seg" data-name="fault"><button type="button" data-value="no">No</button><button type="button" data-value="yes">Yes</button></div>
+        <div class="notice" id="fault-notice" hidden><strong>Please read before purchasing.</strong>Diminished value is generally only recoverable when another driver was at fault. Please confirm with a local attorney before buying, as reports are non-refundable.</div>
+      </div>
+      <div class="field" id="f-leased"><div class="label">Is the vehicle leased?</div>
+        <div class="seg" data-name="leased"><button type="button" data-value="no">No</button><button type="button" data-value="yes">Yes</button></div>
+        <div class="notice" id="leased-notice" hidden>Leased vehicles usually don’t qualify for a diminished value claim. Owned or financed vehicles are fine.</div>
+      </div>
+      <div class="field" id="f-priorDv"><div class="label">Any significant prior accident or damage?</div>
+        <div class="seg" data-name="priorDv"><button type="button" data-value="no">No</button><button type="button" data-value="yes">Yes</button><button type="button" data-value="unsure">Not sure</button></div>
+      </div>
+      <div class="field" id="f-repairCost" style="max-width:420px"><label for="repairCost">Approximate repair cost</label><input id="repairCost" class="money" inputmode="numeric" autocomplete="off" placeholder="$8,500"><div class="hint">From your repair or insurance estimate.</div></div>
+      <div class="field" id="f-frame"><div class="label">Was the frame or structure repaired?</div>
+        <div class="seg" data-name="frame"><button type="button" data-value="no">No</button><button type="button" data-value="yes">Yes</button><button type="button" data-value="unsure">Not sure</button></div>
+      </div>
+      <div class="field" id="f-airbags"><div class="label">Did any airbags deploy?</div>
+        <div class="seg" data-name="airbags"><button type="button" data-value="no">No</button><button type="button" data-value="yes">Yes</button></div>
+      </div>
+    </div>
+
+    <div id="incident-tl" hidden>
+      <h2>About the total loss</h2>
+      <div class="row2">
+        <div class="field" id="f-offer"><label for="offer">Insurer’s settlement offer</label><input id="offer" class="money" inputmode="numeric" autocomplete="off" placeholder="$38,400"></div>
+        <div class="field" id="f-condition"><label for="condition">Condition before the loss</label><select id="condition"><option value="">Select condition</option><option value="excellent">Excellent</option><option value="good">Good</option><option value="fair">Fair</option></select></div>
+      </div>
+      <div class="field" id="f-options"><label for="options">Notable options or recent major work <span class="opt">(optional)</span></label><input id="options" autocomplete="off" placeholder="New tires, premium package, recent transmission"></div>
+      <div class="field" id="f-priorTl"><div class="label">Any significant prior accident or damage?</div>
+        <div class="seg" data-name="priorTl"><button type="button" data-value="no">No</button><button type="button" data-value="yes">Yes</button><button type="button" data-value="unsure">Not sure</button></div>
+      </div>
+    </div>
+
+    <button type="submit" class="button btn-dark est-submit">See my free estimate</button>
+    <div class="est-note">No email required to see your estimate.</div>
+  </form>
+
+  <div class="est-result" id="est-result" hidden aria-live="polite">
+    <div class="eyebrow" id="r-type"></div>
+    <h3 id="r-vehicle"></h3>
+    <p class="meta" id="r-meta"></p>
+    <div class="notice" id="r-fault" hidden><strong>Before you purchase a report.</strong>Diminished value is generally only recoverable when another driver was at fault. Please confirm with a local attorney before buying, as reports are non-refundable.</div>
+    <div class="status" id="r-status"></div>
+    <button type="button" class="edit" id="r-edit">Edit details</button>
+  </div>
+</div>
+</div></section>
+</main>
+<footer class="footer"><div class="wrap"><div class="foot-grid"><div><a href="/" class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>AutoValuate</a><p>Independent, data-driven vehicle valuation reports for diminished value and total loss claims.</p></div><div><div class="foot-title">Services</div><div class="foot-links"><a href="/#diminished-value">Diminished value</a><a href="/#total-loss">Total loss valuation</a><a href="/#pricing">Pricing</a></div></div><div><div class="foot-title">Learn more</div><div class="foot-links"><a href="/#how-it-works">How it works</a><a href="/#sample-report">Sample report</a><a href="/#faq">FAQ</a></div></div></div><div class="footer-bottom"><span>© 2026 AutoValuate.</span><span class="fineprint">Independent valuation reports. Illustrative examples do not guarantee a claim outcome.</span></div></div></footer>
+<script src="/assets/js/estimate.js" defer></script>
+</body>
+</html>
