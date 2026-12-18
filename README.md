@@ -1,6 +1,6 @@
 # AutoValuate
 
-Marketing site for AutoValuate — independent, data-driven **diminished value** and **total loss** vehicle valuation reports, reviewed and signed by a licensed Texas adjuster.
+Marketing site for AutoValuate — independent, data-driven **diminished value** and **total loss** market value reports, built on real, current market data.
 
 ## Structure
 
@@ -14,4 +14,4 @@ Hosted on Cloudflare Pages. Pushing to the connected GitHub repo triggers an aut
 
 - Intake form (VIN decode via NHTSA vPIC; trim + comps via MarketCheck)
 - Free-estimate calculator
-- Signed report generation
+- Report generation
