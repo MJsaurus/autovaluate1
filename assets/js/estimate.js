@@ -1,7 +1,7 @@
 /* AutoValuate estimator.
    Vehicle data: NHTSA vPIC (free, no key, CORS open).
-   Pricing: not connected yet. When MarketCheck is wired in, implement getEstimate()
-   to return {low, high} and the result panel renders the range automatically. */
+   Trims + pricing: our Cloudflare functions /api/trims and /api/estimate, which call MarketCheck
+   server-side. If they're unreachable (local preview, no key), the form still works and says so. */
 (function () {
   'use strict';
 
@@ -103,6 +103,24 @@
     fillSelect(t, items, null);
     t.disabled = false;
     clearError('vehicle');
+    loadTrims(v);
+  }
+
+  /* Trims that actually exist in MarketCheck listings (server-side lookup). Falls back silently. */
+  var normTrim = function (s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); };
+  function loadTrims(v) {
+    var qs = 'year=' + encodeURIComponent(v.year) + '&make=' + encodeURIComponent(v.make) + '&model=' + encodeURIComponent(v.model);
+    $('#trim-hint').textContent = 'Loading trims…';
+    fetch('/api/trims?' + qs).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(function (d) {
+      if (state.vehicle !== v) return;
+      $('#trim-hint').textContent = 'We’ll confirm your exact trim in your report.';
+      if (!d || d.status !== 'ok' || !d.trims || !d.trims.length) return;
+      var t = $('#trim');
+      fillSelect(t, d.trims.concat([{ value: 'unsure', label: 'Not sure' }]), null);
+      var match = d.trims.filter(function (x) { return v.trim && normTrim(x) === normTrim(v.trim); })[0];
+      t.value = match || 'unsure';
+      $('#trim-hint').textContent = 'Your trim affects value. Pick the closest match.';
+    });
   }
 
   /* VIN */
@@ -276,10 +294,57 @@
     return p;
   }
 
-  /* Pricing hook. Returns null until a market-data source (MarketCheck) is connected. */
-  function getEstimate(/* p */) { return Promise.resolve(null); }
+  /* Preliminary estimate from our server function (which calls MarketCheck). null = unavailable. */
+  function getEstimate(p) {
+    return fetch('/api/estimate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) })
+      .then(function (r) {
+        var ct = r.headers.get('content-type') || '';
+        return ct.indexOf('application/json') !== -1 ? r.json() : null;
+      })
+      .catch(function () { return null; });
+  }
 
   function hideResult() { $('#est-result').hidden = true; }
+
+  var money = function (n) { return '$' + withCommas(n); };
+  function statusHtml(p, est) {
+    if (!est || est.status === 'unavailable') {
+      return '<h4>Live market pricing is being connected.</h4>' +
+        '<p>Your vehicle details are complete. Preliminary estimates will appear here as soon as live market data is connected.</p>';
+    }
+    if (est.status === 'invalid') {
+      return '<h4>Something didn’t go through.</h4><p>Please check your details and try again.</p>';
+    }
+    if (est.status === 'insufficient') {
+      return '<h4>Not enough local market data yet.</h4>' +
+        '<p>We found ' + est.comps + ' comparable listing' + (est.comps === 1 ? '' : 's') + ' within ' + est.radius +
+        ' miles, fewer than we need for a reliable estimate. We’d rather tell you than guess.</p>';
+    }
+    var basis = 'Based on ' + est.comps + ' comparable listings within ' + est.radius + ' miles.';
+    var notes = '';
+    if (est.limited) notes += '<p style="margin-top:8px">Limited local data, so the range is wider.</p>';
+    if (est.trimUnknown) notes += '<p style="margin-top:8px">Selecting your exact trim will make this more precise.</p>';
+    if (est.trimNoLocal) notes += '<p style="margin-top:8px">There are very few local listings of your trim, so the range is wider.</p>';
+    var foot = '<p style="margin-top:12px">This is a preliminary estimate. Your full report documents the exact figure with comparable market evidence.</p>';
+
+    if (est.type === 'dv') {
+      var frame = est.ifFrameRepaired ?
+        '<div class="notice">If the frame or structure was repaired, the loss could be as high as ' + money(est.ifFrameRepaired) + '. Check your repair estimate.</div>' : '';
+      return '<div class="eyebrow" style="margin-bottom:6px">Estimated diminished value</div>' +
+        '<div class="price-tag" style="font-size:clamp(36px,6vw,52px)">' + money(est.low) + ' – ' + money(est.high) + '</div>' +
+        '<p style="margin-top:10px">' + basis + ' Typical clean-history market value: ' + money(est.cleanValue) + '.</p>' + notes + frame + foot;
+    }
+    var range = money(est.marketLow) + ' – ' + money(est.marketHigh);
+    if (est.position === 'below') {
+      return '<div class="eyebrow" style="margin-bottom:6px">Your offer vs. the local market</div>' +
+        '<div class="price-tag" style="font-size:clamp(36px,6vw,52px)">' + money(est.gapLow) + ' – ' + money(est.gapHigh) + '</div>' +
+        '<p style="margin-top:10px">That’s how far your insurer’s offer of ' + money(est.offer) + ' sits below the local market range of ' + range + '. ' + basis + '</p>' + notes + foot;
+    }
+    var where = est.position === 'within' ? 'falls within' : 'is at or above';
+    return '<div class="eyebrow" style="margin-bottom:6px">Local market range</div>' +
+      '<div class="price-tag" style="font-size:clamp(36px,6vw,52px)">' + range + '</div>' +
+      '<p style="margin-top:10px">Your insurer’s offer of ' + money(est.offer) + ' ' + where + ' the typical local market range. ' + basis + '</p>' + notes;
+  }
   function renderResult(p, est) {
     var v = p.vehicle;
     $('#r-type').textContent = p.type === 'dv' ? 'Diminished value estimate' : 'Total loss valuation estimate';
@@ -288,15 +353,7 @@
     if (p.type === 'tl') meta.push('Insurer offer $' + withCommas(p.insurerOffer));
     $('#r-meta').textContent = meta.join(' · ');
     $('#r-fault').hidden = !(p.type === 'dv' && p.atFault);
-    var s = $('#r-status');
-    if (est && est.low && est.high) {
-      s.innerHTML = '<div class="eyebrow" style="margin-bottom:6px">Preliminary range</div>' +
-        '<div class="price-tag" style="font-size:48px">$' + withCommas(est.low) + ' – $' + withCommas(est.high) + '</div>' +
-        '<p style="margin-top:10px">This is a preliminary estimate. Your full report documents the exact figure with comparable market evidence.</p>';
-    } else {
-      s.innerHTML = '<h4>Live market pricing is being connected.</h4>' +
-        '<p>Your vehicle details are complete. Preliminary estimates will appear here as soon as live market data is connected.</p>';
-    }
+    $('#r-status').innerHTML = statusHtml(p, est);
     $('#est-result').hidden = false;
     $('#est-result').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -307,7 +364,13 @@
       if (!validate()) return;
       var p = payload();
       try { sessionStorage.setItem('av_estimate_request', JSON.stringify(p)); } catch (err) { /* ignore */ }
-      getEstimate(p).then(function (est) { renderResult(p, est); });
+      var btn = $('.est-submit'), label = btn.textContent;
+      btn.disabled = true; btn.textContent = 'Checking the market…';
+      getEstimate(p).then(function (est) {
+        btn.disabled = false; btn.textContent = label;
+        try { sessionStorage.setItem('av_estimate_result', JSON.stringify(est)); } catch (err) { /* ignore */ }
+        renderResult(p, est);
+      });
     });
     $('#r-edit').addEventListener('click', function () {
       hideResult();
