@@ -20,6 +20,7 @@ export const RULES = {
   luxury: 0.02,
   exotic: 0.05,
   cap: 0.45,
+  midAgeValueLimit: 30000,     // 5-8 yr discount only below this clean value (dealers discount by dollars, not age)
   prior: { yes: 0.7, unsure: 0.85, no: 1 },
   condition: { excellent: 1.03, good: 1, fair: 0.95 },
 };
@@ -138,7 +139,7 @@ export function dvLossPct(p, cleanValue, frameOverride) {
   if (!frame) { // age/mileage discount does not apply to frame damage
     const age = Math.max(0, new Date().getFullYear() - Number(p.vehicle.year));
     if (age > 8 || p.mileage > 120000) loss *= 0.5;
-    else if (age >= 5) loss *= 0.75;
+    else if (age >= 5 && cleanValue < RULES.midAgeValueLimit) loss *= 0.75;
   }
   loss *= RULES.prior[p.priorDamage] || 1;
   return Math.min(loss, RULES.cap);
