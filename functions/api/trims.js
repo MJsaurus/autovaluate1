@@ -2,7 +2,7 @@
    Trims that actually appear in MarketCheck used listings for this vehicle, most common first.
    With a ZIP, the list is limited to the 100-mile market used for comps.
    Requires a Turnstile token in the X-Turnstile-Token header; counts toward usage limits. */
-import { mcGet, RULES, guardRequest, LimitError } from './estimate.js';
+import { mcGet, RULES, guardRequest, LimitError, CACHE_TTL } from './estimate.js';
 
 const json = (obj, status, maxAge) => new Response(JSON.stringify(obj), {
   status: status || 200,
@@ -22,7 +22,7 @@ export async function onRequestGet(context) {
   const params = { car_type: 'used', year: String(year), make, model, rows: '0', facets: 'trim|0|100|1' };
   if (zip) Object.assign(params, { zip, radius: String(RULES.radius) });
   try {
-    const d = await mcGet(context, '/v2/search/car/active', params, 24 * 3600);
+    const d = await mcGet(context, '/v2/search/car/active', params, CACHE_TTL, 'free');
     const trims = ((d.facets && d.facets.trim) || []).filter((f) => f.item).map((f) => f.item);
     return json({ status: 'ok', trims });
   } catch (e) {

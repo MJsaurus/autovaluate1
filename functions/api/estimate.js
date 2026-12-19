@@ -194,13 +194,18 @@ export function validatePayload(b) {
 /* Every MarketCheck call is gated by: Turnstile (bot check), a per-visitor daily limit, and hard
    daily/monthly ceilings on actual MarketCheck calls. Counts live in the USAGE KV namespace.
    If USAGE or the Turnstile secret is missing, or counting fails, we refuse rather than spend.
+   MarketCheck free plan: 500 calls/month. Ceiling 450 leaves headroom for counter lag; 100 of those
+   are held back for paid reports, so free lookups stop at 350/month. The daily cap (15) spreads the
+   free budget across the month and does not apply to paid reports.
    Defaults can be overridden with env vars of the same names. */
 export const LIMIT_DEFAULTS = {
   ESTIMATES_PER_IP_PER_DAY: 3,
   TRIMS_PER_IP_PER_DAY: 10,
-  MC_CALLS_PER_DAY: 30,
-  MC_CALLS_PER_MONTH: 300,
+  MC_CALLS_PER_DAY: 15,
+  MC_CALLS_PER_MONTH: 450,
+  MC_RESERVED_FOR_REPORTS: 100,
 };
+export const CACHE_TTL = 3 * 86400; // reuse identical MarketCheck lookups for 3 days
 function limit(env, name) {
   const n = Number(env[name]);
   return Number.isFinite(n) && n >= 0 ? n : LIMIT_DEFAULTS[name];
@@ -248,13 +253,21 @@ export async function guardRequest(context, kind, token) {
   }
 }
 
-/* Reserve one real MarketCheck call against the daily and monthly ceilings. */
-async function reserveMarketCheckCall(context) {
+/* Reserve one real MarketCheck call. purpose 'free' (estimates, trims) or 'report' (paid reports).
+   Free calls: daily cap, and the monthly ceiling minus the paid-report reserve.
+   Report calls: only the full monthly ceiling. */
+export function overLimit(env, purpose, dayCount, monthCount) {
+  const month = limit(env, 'MC_CALLS_PER_MONTH');
+  if (purpose === 'report') return monthCount >= month;
+  const freeMonth = Math.max(0, month - limit(env, 'MC_RESERVED_FOR_REPORTS'));
+  return dayCount >= limit(env, 'MC_CALLS_PER_DAY') || monthCount >= freeMonth;
+}
+async function reserveMarketCheckCall(context, purpose) {
   const env = context.env;
   const dayKey = 'mc:day:' + today(), monthKey = 'mc:month:' + thisMonth();
   try {
     const [d, m] = await Promise.all([readCount(env.USAGE, dayKey), readCount(env.USAGE, monthKey)]);
-    if (d >= limit(env, 'MC_CALLS_PER_DAY') || m >= limit(env, 'MC_CALLS_PER_MONTH')) throw new LimitError('capacity', 503);
+    if (overLimit(env, purpose, d, m)) throw new LimitError('capacity', 503);
     await Promise.all([
       env.USAGE.put(dayKey, String(d + 1), { expirationTtl: 3 * 86400 }),
       env.USAGE.put(monthKey, String(m + 1), { expirationTtl: 40 * 86400 }),
@@ -269,13 +282,13 @@ async function reserveMarketCheckCall(context) {
 export function mcHost(key) {
   return key.startsWith('mc_test_') ? 'https://api.sandbox.marketcheck.com' : 'https://api.marketcheck.com';
 }
-export async function mcGet(context, path, params, ttlSeconds) {
+export async function mcGet(context, path, params, ttlSeconds, purpose) {
   const key = context.env.MARKETCHECK_API_KEY;
   const qs = new URLSearchParams(params);
   const cacheKey = new Request(new URL(context.request.url).origin + '/__mc' + path + '?' + qs.toString());
   let cache = null;
   try { cache = caches.default; const hit = await cache.match(cacheKey); if (hit) return hit.json(); } catch (e) { cache = null; }
-  await reserveMarketCheckCall(context);
+  await reserveMarketCheckCall(context, purpose === 'report' ? 'report' : 'free');
   qs.set('api_key', key);
   const r = await fetch(mcHost(key) + path + '?' + qs.toString(), { headers: { Accept: 'application/json' } });
   if (!r.ok) { const err = new Error('MarketCheck ' + r.status); err.status = r.status; throw err; }
@@ -304,7 +317,7 @@ export async function onRequestPost(context) {
     zip: p.zip, radius: String(RULES.radius),
     miles_range: Math.max(0, m - RULES.milesWide) + '-' + (m + RULES.milesWide),
     price_range: '1000-2000000', rows: '50', start: '0',
-  }, extra), 6 * 3600);
+  }, extra), CACHE_TTL, 'free');
 
   try {
     // 1 call when the exact trim has enough local comps; a 2nd (all trims, any mileage) only when it doesn't
