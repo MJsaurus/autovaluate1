@@ -28,7 +28,7 @@
   function post(id, body) { return api('/api/admin/order?id=' + encodeURIComponent(id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
 
   /* ---------- sign-in ---------- */
-  function showLogin() { $('#app').hidden = true; $('#signout').hidden = true; $('#refresh').hidden = true; $('#login').hidden = false; $('#pw').focus(); }
+  function showLogin() { $('#tabs').innerHTML = ''; $('#app').hidden = true; $('#signout').hidden = true; $('#refresh').hidden = true; $('#login').hidden = false; $('#pw').focus(); }
   function showApp() { $('#login').hidden = true; $('#app').hidden = false; $('#signout').hidden = false; $('#refresh').hidden = false; loadOrders(); }
   $('#login').addEventListener('submit', function (e) {
     e.preventDefault();
@@ -82,7 +82,7 @@
     }).join('');
     $$('#list li[data-id]').forEach(function (li) { li.addEventListener('click', function () { open(li.dataset.id); }); });
   }
-  function renderEmptyDetail() { $('#detail').innerHTML = '<div class="empty">Pick an order on the left.</div>'; }
+  function renderEmptyDetail() { $('#detail').innerHTML = '<div class="empty"><b>Pick an order</b>Select one on the left to review it.</div>'; }
 
   /* ---------- one order ---------- */
   function open(id) {
@@ -119,23 +119,23 @@
 
   function renderDetail(o) {
     var p = (o.estimate && o.estimate.p) || {}, v = p.vehicle || {}, it = o.intake || {}, R = o.report || null, ai = o.ai || {};
-    var h = '<div class="d-head"><div><h2>' + esc([v.year, v.make, v.model, v.trim].filter(Boolean).join(' ')) + '</h2>' +
-      '<div class="d-sub">' + (o.type === 'dv' ? 'Diminished value' : 'Total loss') + ' · ' + esc(it.name || o.name || 'No name yet') + ' · ' + esc(o.id) + ' · ' + when(o.created_at) + (o.stripe_session === 'test-bypass' ? ' · test order' : '') + '</div></div>' +
+    var h = '<div class="d-head"><div><div class="eyebrow">' + (o.type === 'dv' ? 'Diminished value report' : 'Total loss valuation') + '</div><h2>' + esc([v.year, v.make, v.model, v.trim].filter(Boolean).join(' ')) + '</h2>' +
+      '<div class="d-sub">' + esc(it.name || o.name || 'No name yet') + ' · ' + esc(o.id) + ' · ' + when(o.created_at) + (o.stripe_session === 'test-bypass' ? ' · test order' : '') + '</div></div>' +
       '<span class="status ' + esc(o.status) + '">' + esc(STATUS[o.status] || o.status) + '</span></div>';
     if (o.error) h += '<div class="notice" style="border-left-color:#a2352a"><strong>Stopped with an error.</strong>' + esc(o.error) + '</div>';
     if (R && R.status === 'ok') {
       h += o.type === 'dv'
-        ? '<div class="kpis"><div>Pre-loss value<b>' + money(R.cleanValue) + '</b></div><div>Loss<b>' + (R.lossPct * 100).toFixed(1) + '%</b></div><div>Diminished value<b>' + money(R.dv) + '</b></div></div>'
-        : '<div class="kpis"><div>Market value<b>' + money(R.marketValue) + '</b></div><div>Insurer value<b>' + money(R.insurerValue) + '</b></div><div>Difference<b>' + money(R.gap) + '</b></div></div>';
+        ? '<div class="kpis"><div><small>Pre-loss value</small><b>' + money(R.cleanValue) + '</b></div><div><small>Loss</small><b>' + (R.lossPct * 100).toFixed(1) + '%</b></div><div class="hl"><small>Diminished value</small><b>' + money(R.dv) + '</b></div></div>'
+        : '<div class="kpis"><div class="hl"><small>Market value</small><b>' + money(R.marketValue) + '</b></div><div><small>Insurer value</small><b>' + money(R.insurerValue) + '</b></div><div><small>Difference</small><b>' + money(R.gap) + '</b></div></div>';
     } else h += '<div style="height:14px"></div>';
     h += '<div class="acts">' +
       (R && R.status === 'ok' ? '<a class="button btn-blue" target="_blank" rel="noopener" href="/api/admin/report?id=' + encodeURIComponent(o.id) + '">Preview report</a>' : '') +
       (o.status === 'review' ? '<button class="button btn-dark" id="a-approve">Approve and sign</button>' : '') +
-      (['review', 'failed', 'processing'].indexOf(o.status) !== -1 ? '<button class="button ghost" id="a-info">Ask customer for info</button>' : '') +
-      (['processing', 'failed'].indexOf(o.status) !== -1 ? '<button class="button ghost" id="a-continue">Finish building</button>' : '') +
+      (['review', 'failed', 'processing'].indexOf(o.status) !== -1 ? '<button class="button btn-line" id="a-info">Ask customer for info</button>' : '') +
+      (['processing', 'failed'].indexOf(o.status) !== -1 ? '<button class="button btn-line" id="a-continue">Finish building</button>' : '') +
       '</div><div class="msg" id="a-msg"></div>';
     if (['review', 'failed', 'processing'].indexOf(o.status) !== -1) {
-      h += '<details class="more"><summary>Re-run a step</summary><div class="row"><select id="a-from"><option value="report">Recalculate (free)</option><option value="photos">Re-read photos (AI)</option><option value="documents">Re-read documents (AI)</option><option value="comps">Re-pull comps (market data)</option></select><button class="ghost" id="a-rerun">Re-run</button></div></details>';
+      h += '<details class="more"><summary>Re-run a step</summary><div class="row"><select id="a-from"><option value="report">Recalculate (free)</option><option value="photos">Re-read photos (AI)</option><option value="documents">Re-read documents (AI)</option><option value="comps">Re-pull comps (market data)</option></select><button class="button btn-line" style="width:auto;margin:0;min-height:40px;padding:8px 16px" id="a-rerun">Re-run</button></div></details>';
     }
     h += attention(o);
 
