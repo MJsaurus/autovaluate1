@@ -418,8 +418,17 @@
   }
 
   /* ---------- buy a full report (only offered when the estimate shows meaningful value) ---------- */
+  function adminNote(est) {
+    var a = est && est.admin; if (!a) return '';
+    var why = a.offered ? (a.stripe ? 'Buy offered (Stripe).' : 'Buy offered in test mode (no charge).')
+      : !a.eligible ? 'No Buy: estimate is under the $1,000 minimum or not a full result.'
+      : !a.signingKey ? 'No Buy: ORDER_SIGNING_KEY is missing.'
+      : !a.stripe && !a.bypass ? 'No Buy: Stripe not connected and PAYMENTS_BYPASS is not "on".' : 'No Buy: unknown reason.';
+    return '<p class="est-note" style="text-align:left;margin-top:10px">Admin: ' + why + '</p>';
+  }
   function renderBuy(p, est) {
     var box = $('#r-buy');
+    $('#r-status').insertAdjacentHTML('beforeend', adminNote(est));
     if (!est || !est.purchase || !est.purchase.token) { box.hidden = true; box.innerHTML = ''; return; }
     var dv = p.type === 'dv';
     box.innerHTML =

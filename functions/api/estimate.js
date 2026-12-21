@@ -3,7 +3,7 @@
    then applies AutoValuate's valuation rules. The rules below are the approved methodology (2026-12-18). */
 
 import { signBlob, PRICE_CENTS, BUY_MINIMUM } from '../lib/util.js';
-import { testPurchaseAllowed } from '../lib/access.js';
+import { isAdmin } from '../lib/access.js';
 
 // ---------- methodology constants ----------
 export const RULES = {
@@ -347,9 +347,15 @@ export async function onRequestPost(context) {
     }
     const est = computeEstimate(p, sel);
     // Buying is offered once Stripe is connected; before that, only to the signed-in admin for test orders.
-    if (purchasable(est) && context.env.ORDER_SIGNING_KEY && (context.env.STRIPE_SECRET_KEY || (await testPurchaseAllowed(context)))) {
+    const env = context.env, admin = await isAdmin(context);
+    const testMode = !env.STRIPE_SECRET_KEY && env.PAYMENTS_BYPASS === 'on' && admin;
+    if (purchasable(est) && env.ORDER_SIGNING_KEY && (env.STRIPE_SECRET_KEY || testMode)) {
       const iat = Math.floor(Date.now() / 1000);
       est.purchase = { price: PRICE_CENTS(context.env) / 100, token: await signBlob(context.env.ORDER_SIGNING_KEY, { v: 1, iat, p, est }) };
+    }
+    if (admin) { // why Buy was or wasn't offered — shown only to the signed-in admin
+      est.admin = { offered: !!est.purchase, eligible: purchasable(est), stripe: !!env.STRIPE_SECRET_KEY,
+        bypass: env.PAYMENTS_BYPASS === 'on', signingKey: !!env.ORDER_SIGNING_KEY };
     }
     return json(est);
   } catch (e) {
