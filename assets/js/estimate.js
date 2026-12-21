@@ -435,7 +435,7 @@
       '<h4>Get your full report — $' + est.purchase.price + '</h4>' +
       '<ul class="buy-list"><li>Every comparable vehicle, with mileage adjustments</li><li>Step-by-step ' + (dv ? 'diminished value' : 'market value') + ' calculation</li>' +
       '<li>Reviewed and signed by a professional vehicle appraiser</li><li>Formatted to share with your insurance company</li></ul>' +
-      '<label class="check"><input type="checkbox" id="buy-terms"> <span>I agree to the <a href="/terms/" target="_blank" rel="noopener">Terms of Service</a> and understand reports are non-refundable.</span></label>' +
+      '<label class="check"><input type="checkbox" id="buy-terms"> <span>I agree to the <a href="/terms/" target="_blank" rel="noopener">Terms of Service</a> and understand reports are non-refundable except as described in the <a href="/refund-policy/" target="_blank" rel="noopener">Refund Policy</a>.</span></label>' +
       (dv && p.atFault ? '<label class="check"><input type="checkbox" id="buy-fault"> <span>I understand diminished value is generally only recoverable when another driver was at fault.</span></label>' : '') +
       '<button type="button" class="button btn-dark buy-go" id="buy-go">Continue to secure payment</button>' +
       '<div class="error" id="buy-err" hidden></div>' +
