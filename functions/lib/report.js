@@ -4,10 +4,8 @@ import { esc, money, num } from './util.js';
 
 export const REPORT_MAX_COMPS = 12;
 export const METHOD_VERSION = '2026.12';
-export const QUALIFICATIONS = [
-  '16 years as a senior-level retail automotive manager, including General Manager',
-  '8 years as an Automotive Industry Expert Council Member, Gerson Lehrman Group (GLG)',
-];
+/* "About the appraiser" (wording approved by the appraiser, 2026-12-21). */
+export const appraiserBio = (name) => name + ' has spent 16 years as a professional automotive appraiser and valuation expert, and is an Automotive Industry Expert Council Member with Gerson Lehrman Group (GLG).';
 const LUXURY = ['acura', 'alfa romeo', 'audi', 'bmw', 'cadillac', 'genesis', 'infiniti', 'jaguar', 'land rover', 'lexus', 'lincoln', 'lucid', 'mercedes-benz', 'polestar', 'rivian', 'volvo'];
 const EXOTIC = ['aston martin', 'bentley', 'ferrari', 'lamborghini', 'maserati', 'mclaren', 'porsche', 'rolls-royce'];
 const round100 = (n) => Math.round(n / 100) * 100;
@@ -266,7 +264,7 @@ function certification(R, title, opts) {
   <li>My compensation is not contingent on the value reported, on any settlement amount, or on the outcome of any claim.</li>
   <li>I personally reviewed ${reviewed}.</li></ul>
   <div class="sigblock"><div>${sig}<div style="margin-top:6px"><b>${esc(opts.appraiser)}</b><br><span class="muted small">Professional Vehicle Appraiser, AutoValuate${signed ? ' · Electronically signed ' + fmtDate(signed) : ''}</span></div></div>
-  <div class="creds"><b>Qualifications</b><ul>${QUALIFICATIONS.map((q) => '<li>' + esc(q) + '</li>').join('')}</ul></div></div>
+  <div class="creds"><b>About the appraiser</b><p>${esc(appraiserBio(opts.appraiser))}</p></div></div>
   <h3 style="margin-top:26px">Assumptions and limiting conditions</h3><ul class="limits">
   <li><b>Inspection.</b> ${inspection} This report relies on the documents and vehicle information provided by the client, which are assumed accurate and complete.</li>
   <li><b>Market data.</b> Comparable vehicles were offered for sale as of ${fmtDate(R.observedAt)}. Asking prices can differ from final sale prices.</li>
