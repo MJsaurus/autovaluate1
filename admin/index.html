@@ -45,8 +45,9 @@ body{background:#f0f4f5}
 </head>
 <body>
 <div class="adm">
-  <h1>Report queue</h1>
-  <div class="tabs" id="tabs">
+  <div style="display:flex;justify-content:space-between;align-items:center"><h1>Report queue</h1><button type="button" id="signout" hidden style="border:1px solid #d3dfe4;background:#fff;border-radius:5px;padding:8px 14px;font-weight:700;cursor:pointer">Sign out</button></div>
+  <form class="card" id="login" hidden style="max-width:420px"><div class="field"><label for="pw">Admin password</label><input id="pw" type="password" autocomplete="current-password"></div><button class="button btn-dark" type="submit">Sign in</button><div class="error" id="login-err" hidden></div></form>
+  <div id="app" hidden><div class="tabs" id="tabs">
     <button data-s="review" class="on">Ready for review</button><button data-s="processing,failed">Processing / problems</button>
     <button data-s="needs_info">Waiting on customer</button><button data-s="paid">Awaiting intake</button>
     <button data-s="approved">Approved</button><button data-s="">All</button>
@@ -54,7 +55,7 @@ body{background:#f0f4f5}
   <div class="cols">
     <div class="card"><ul class="olist" id="list"><li>Loading…</li></ul></div>
     <div class="card" id="detail"><p class="muted">Select an order.</p></div>
-  </div>
+  </div></div>
 </div>
 <script src="/assets/js/admin.js" defer></script>
 </body>

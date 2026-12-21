@@ -1,4 +1,4 @@
-/* Appraiser review queue. Protected by Cloudflare Access; the API re-checks the Access token. */
+/* Appraiser review queue. Password sign-in; every admin API call re-checks the session cookie. */
 (function () {
   'use strict';
   var $ = function (s) { return document.querySelector(s); };
@@ -11,10 +11,22 @@
     });
   }
   function authMsg(d) {
-    if (d._http === 401 || d._http === 403) return 'Not signed in as an admin. Reload the page to sign in through Cloudflare Access.';
-    if (d.status === 'admin_not_configured') return 'Admin access isn’t configured yet (ACCESS_TEAM_DOMAIN, ACCESS_AUD, ADMIN_EMAILS).';
+    if (d._http === 401) { showLogin(); return 'Signed out.'; }
+    if (d.status === 'admin_not_configured') return 'Admin sign-in isn’t configured yet (ADMIN_PASSWORD).';
     return 'Couldn’t load (' + esc(d.status) + ').';
   }
+  function showLogin() { $('#app').hidden = true; $('#signout').hidden = true; $('#login').hidden = false; $('#pw').focus(); }
+  function showApp() { $('#login').hidden = true; $('#app').hidden = false; $('#signout').hidden = false; loadList(); }
+  $('#login').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var err = $('#login-err'); err.hidden = true;
+    api('/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: $('#pw').value }) }).then(function (d) {
+      if (d.status === 'ok') { $('#pw').value = ''; showApp(); return; }
+      err.textContent = { wrong_password: 'Wrong password.', too_many_attempts: 'Too many attempts. Try again in an hour.', admin_not_configured: 'Admin sign-in isn’t configured yet (ADMIN_PASSWORD).' }[d.status] || 'Couldn’t sign in.';
+      err.hidden = false;
+    });
+  });
+  $('#signout').addEventListener('click', function () { api('/api/admin/login', { method: 'DELETE' }).then(showLogin); });
 
   function loadList() {
     $('#list').innerHTML = '<li>Loading…</li>';
@@ -116,5 +128,5 @@
       status = b.dataset.s; loadList();
     });
   });
-  loadList();
+  api('/api/admin/login').then(function (d) { if (d.signedIn) showApp(); else showLogin(); });
 })();

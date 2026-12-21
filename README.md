@@ -8,7 +8,7 @@ Website for AutoValuate: independent **diminished value** and **total loss** veh
 - `estimate/`: free-estimate form (`assets/js/estimate.js`)
 - `sample-report/`: sample report (`assets/css/report.css`)
 - `order/`: post-purchase intake, uploads and progress (`assets/js/order.js`)
-- `admin/`: appraiser review queue (`assets/js/admin.js`), behind Cloudflare Access
+- `admin/`: appraiser review queue (`assets/js/admin.js`), password sign-in
 - `assets/css/site.css`: shared design system
 - `functions/`: Cloudflare Pages Functions (server code)
   - `api/estimate.js`, `api/trims.js`: MarketCheck-backed estimate and trims, with strict usage limits
@@ -16,7 +16,7 @@ Website for AutoValuate: independent **diminished value** and **total loss** veh
   - `api/order/`: order status, intake, uploads, report production steps
   - `api/admin/`: review queue, approve, re-run steps, view files and draft reports
   - `report.js`: the customer's finished report (`/report?id=…&t=…`)
-  - `lib/`: shared modules (orders in D1, AI document review, report math and rendering, Access check)
+  - `lib/`: shared modules (orders in D1, AI document review, report math and rendering, admin sign-in)
 
 ## Order flow
 
@@ -25,7 +25,7 @@ Free estimate → Buy (only when the estimate is at least $1,000) → payment �
 ## Configuration (Cloudflare Pages → Settings, per environment)
 
 Bindings: `USAGE` (KV), `DB` (D1), `FILES` (R2).
-Variables: `MARKETCHECK_API_KEY`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `ORDER_SIGNING_KEY`, `ANTHROPIC_API_KEY`, `APPRAISER_NAME`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ADMIN_EMAILS`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and `PAYMENTS_BYPASS=on` (test purchases without Stripe, only for the signed-in admin; the Buy button is hidden from the public until `STRIPE_SECRET_KEY` is set).
+Variables: `MARKETCHECK_API_KEY`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `ORDER_SIGNING_KEY`, `ANTHROPIC_API_KEY`, `APPRAISER_NAME`, `ADMIN_PASSWORD` (admin sign-in, 12+ characters), `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and `PAYMENTS_BYPASS=on` (test purchases without Stripe, only for the signed-in admin; the Buy button is hidden from the public until `STRIPE_SECRET_KEY` is set).
 
 ## Local preview
 
