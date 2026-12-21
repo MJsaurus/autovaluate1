@@ -71,9 +71,3 @@ export const num = (n) => (n == null || !isFinite(n) ? '—' : Number(n).toLocal
 export const PRICE_CENTS = (env) => { const n = Number(env.PRICE_CENTS); return Number.isInteger(n) && n > 0 ? n : 29900; };
 export const BUY_MINIMUM = 1000;
 
-/* Test-payment bypass: only when explicitly enabled AND on a branch-preview or local host. */
-export function bypassAllowed(env, request) {
-  if (env.PAYMENTS_BYPASS !== 'on') return false;
-  const host = new URL(request.url).hostname;
-  return host.endsWith('.autovaluate1.pages.dev') || host === 'localhost' || host === '127.0.0.1';
-}

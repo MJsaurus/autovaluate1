@@ -3,6 +3,7 @@
    then applies AutoValuate's valuation rules. The rules below are the approved methodology (2026-12-18). */
 
 import { signBlob, PRICE_CENTS, BUY_MINIMUM } from '../lib/util.js';
+import { testPurchaseAllowed } from '../lib/access.js';
 
 // ---------- methodology constants ----------
 export const RULES = {
@@ -345,7 +346,8 @@ export async function onRequestPost(context) {
       sel = selectComps(null, m, [], toComps((await search({})).listings, m));
     }
     const est = computeEstimate(p, sel);
-    if (purchasable(est) && context.env.ORDER_SIGNING_KEY) {
+    // Buying is offered once Stripe is connected; before that, only to the signed-in admin for test orders.
+    if (purchasable(est) && context.env.ORDER_SIGNING_KEY && (context.env.STRIPE_SECRET_KEY || (await testPurchaseAllowed(context)))) {
       const iat = Math.floor(Date.now() / 1000);
       est.purchase = { price: PRICE_CENTS(context.env) / 100, token: await signBlob(context.env.ORDER_SIGNING_KEY, { v: 1, iat, p, est }) };
     }

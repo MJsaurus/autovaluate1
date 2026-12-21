@@ -1,7 +1,8 @@
 /* POST /api/checkout — start a purchase from a signed estimate.
    Body: { token, terms: true, atFaultAck?: true }
    The estimate token was signed by /api/estimate, so price, vehicle and eligibility can't be edited. */
-import { json, errorResponse, fail, verifyBlob, PRICE_CENTS, bypassAllowed } from '../lib/util.js';
+import { json, errorResponse, fail, verifyBlob, PRICE_CENTS } from '../lib/util.js';
+import { testPurchaseAllowed } from '../lib/access.js';
 import { createOrder, markPaid, updateOrder } from '../lib/orders.js';
 import { createCheckoutSession } from '../lib/stripe.js';
 import { purchasable, OFFER_MAX_AGE } from './estimate.js';
@@ -15,7 +16,7 @@ export async function onRequestPost(context) {
     if (body.terms !== true) fail(400, 'terms_required');
     if (blob.p.type === 'dv' && blob.p.atFault && body.atFaultAck !== true) fail(400, 'ack_required');
 
-    const bypass = bypassAllowed(env, request);
+    const bypass = await testPurchaseAllowed(context);
     if (!bypass && !env.STRIPE_SECRET_KEY) fail(503, 'payments_unavailable');
 
     const p = blob.p;

@@ -15,6 +15,16 @@ async function keysFor(team) {
   return certCache.keys;
 }
 
+/* true only for a signed-in admin; never throws */
+export async function isAdmin(context) {
+  try { await requireAdmin(context); return true; } catch (e) { return false; }
+}
+
+/* Test purchases without Stripe: PAYMENTS_BYPASS=on AND the buyer is the signed-in admin. */
+export async function testPurchaseAllowed(context) {
+  return context.env.PAYMENTS_BYPASS === 'on' && (await isAdmin(context));
+}
+
 export async function requireAdmin(context) {
   const env = context.env;
   const team = String(env.ACCESS_TEAM_DOMAIN || '').replace(/^https?:\/\//, '').replace(/\/.*$/, '');

@@ -25,7 +25,7 @@ Free estimate → Buy (only when the estimate is at least $1,000) → payment �
 ## Configuration (Cloudflare Pages → Settings, per environment)
 
 Bindings: `USAGE` (KV), `DB` (D1), `FILES` (R2).
-Variables: `MARKETCHECK_API_KEY`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `ORDER_SIGNING_KEY`, `ANTHROPIC_API_KEY`, `APPRAISER_NAME`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ADMIN_EMAILS`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and on preview only `PAYMENTS_BYPASS=on` (test purchases without Stripe; ignored on the production hostname).
+Variables: `MARKETCHECK_API_KEY`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `ORDER_SIGNING_KEY`, `ANTHROPIC_API_KEY`, `APPRAISER_NAME`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ADMIN_EMAILS`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and `PAYMENTS_BYPASS=on` (test purchases without Stripe, only for the signed-in admin; the Buy button is hidden from the public until `STRIPE_SECRET_KEY` is set).
 
 ## Local preview
 
