@@ -77,3 +77,36 @@ dialog{width:min(460px,90vw);border:1px solid #d7e1e5;border-radius:12px;padding
 /* Tablet nav: the five links and the CTA don't fit on one line below ~920px. */
 .navlinks a{white-space:nowrap}
 @media(max-width:920px){.navlinks{display:none}}
+
+/* buy box + order flow */
+.buy{margin-top:16px;background:#fff;border:1px solid #d3dfe4;border-left:4px solid var(--deep);border-radius:9px;padding:24px 26px}
+.buy h4{margin:0 0 10px;font-family:Manrope,Inter,sans-serif;font-size:22px;letter-spacing:-.5px}
+.buy-list{margin:0 0 16px;padding-left:18px;font-size:14px;line-height:1.7}
+.check{display:flex;gap:10px;align-items:flex-start;font-size:14px;line-height:1.5;margin:10px 0;cursor:pointer}
+.check input{width:18px;height:18px;margin-top:2px;flex:none;accent-color:var(--deep)}
+.check a{color:var(--deep);text-decoration:underline}
+.buy-go{margin-top:12px;width:100%}
+.ord-section{border-top:1px solid #e1e7e9;padding-top:26px;margin-top:26px}
+.ord-section h2{font-family:Manrope,Inter,sans-serif;font-size:22px;letter-spacing:-.5px;margin:0 0 4px}
+.ord-section>p{font-size:14px;color:#53626b;margin:0 0 16px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}
+@media(max-width:640px){.grid2{grid-template-columns:1fr}}
+.drop{border:1.5px dashed #b9c9d1;border-radius:9px;padding:18px;background:#fbfcfc;margin-bottom:14px}
+.drop.need{border-color:#b5584a}
+.drop-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.drop-head b{font-size:15px}.drop-head small{display:block;color:#6c7a81;font-size:12px;font-weight:400;margin-top:2px}
+.drop label.pick{background:#14252e;color:#fff;font-weight:700;font-size:13px;border-radius:5px;padding:10px 14px;cursor:pointer;white-space:nowrap}
+.drop input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+.files{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:6px}
+.files li{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#fff;border:1px solid #e1e7e9;border-radius:5px;padding:8px 10px;font-size:13px}
+.files li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.files button{background:none;border:0;color:#a2483b;font-weight:700;font-size:12px;cursor:pointer}
+.files .up{color:#6c7a81}
+.progress{list-style:none;padding:0;margin:18px 0 0;display:grid;gap:10px}
+.progress li{display:flex;gap:12px;align-items:center;font-size:15px;color:#6c7a81}
+.progress li i{width:20px;height:20px;border-radius:50%;border:2px solid #c8d5db;flex:none}
+.progress li.on{color:var(--ink);font-weight:700}.progress li.on i{border-color:var(--deep);border-top-color:transparent;animation:spin 1s linear infinite}
+.progress li.done{color:var(--ink)}.progress li.done i{background:var(--deep);border-color:var(--deep)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.linkbox{display:flex;gap:8px;margin-top:10px}.linkbox input{flex:1;height:42px;border:1px solid #d3dfe4;border-radius:5px;padding:0 10px;font-size:13px;color:#53626b;min-width:0}
+.linkbox button{border:1px solid #d3dfe4;background:#fff;border-radius:5px;padding:0 14px;font-weight:700;font-size:13px;cursor:pointer}

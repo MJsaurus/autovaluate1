@@ -2,6 +2,8 @@
    Free preliminary estimate. Calls MarketCheck server-side (the API key never reaches the browser),
    then applies AutoValuate's valuation rules. The rules below are the approved methodology (2026-12-18). */
 
+import { signBlob, PRICE_CENTS, BUY_MINIMUM } from '../lib/util.js';
+
 // ---------- methodology constants ----------
 export const RULES = {
   radius: 100,                 // MarketCheck free plan cap: never search wider
@@ -181,12 +183,16 @@ export function validatePayload(b) {
     vehicle: { year, make: String(v.make).slice(0, 40), model: String(v.model).slice(0, 60), trim: v.trim ? String(v.trim).slice(0, 60) : null },
     priorDamage: ['yes', 'no', 'unsure'].includes(b.priorDamage) ? b.priorDamage : 'unsure',
   };
+  const vin = String(v.vin || '').toUpperCase();
+  if (/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) p.vehicle.vin = vin;
   if (b.type === 'dv') {
     if (!num(b.repairCost) || b.repairCost <= 0) return null;
-    Object.assign(p, { repairCost: b.repairCost, structural: ['yes', 'no', 'unsure'].includes(b.structural) ? b.structural : 'unsure', airbags: !!b.airbags });
+    Object.assign(p, { repairCost: b.repairCost, structural: ['yes', 'no', 'unsure'].includes(b.structural) ? b.structural : 'unsure', airbags: !!b.airbags,
+      atFault: !!b.atFault, leased: !!b.leased });
   } else {
     if (!num(b.insurerOffer) || b.insurerOffer <= 0) return null;
-    Object.assign(p, { insurerOffer: b.insurerOffer, condition: RULES.condition[b.condition] ? b.condition : 'good' });
+    Object.assign(p, { insurerOffer: b.insurerOffer, condition: RULES.condition[b.condition] ? b.condition : 'good',
+      notes: b.notes ? String(b.notes).slice(0, 500) : '' });
   }
   return p;
 }
@@ -301,6 +307,14 @@ export async function mcGet(context, path, params, ttlSeconds, purpose) {
   return JSON.parse(text);
 }
 
+/* A report can be bought only when the estimate shows meaningful value. */
+export function purchasable(est) {
+  if (!est || est.status !== 'ok') return false;
+  if (est.type === 'dv') return est.low >= BUY_MINIMUM;
+  return est.position === 'below' && est.gapLow >= BUY_MINIMUM;
+}
+export const OFFER_MAX_AGE = 7 * 86400; // a signed estimate can be bought from for 7 days
+
 const json = (obj, status) => new Response(JSON.stringify(obj), { status: status || 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
 export async function onRequestPost(context) {
@@ -330,7 +344,12 @@ export async function onRequestPost(context) {
     } else {
       sel = selectComps(null, m, [], toComps((await search({})).listings, m));
     }
-    return json(computeEstimate(p, sel));
+    const est = computeEstimate(p, sel);
+    if (purchasable(est) && context.env.ORDER_SIGNING_KEY) {
+      const iat = Math.floor(Date.now() / 1000);
+      est.purchase = { price: PRICE_CENTS(context.env) / 100, token: await signBlob(context.env.ORDER_SIGNING_KEY, { v: 1, iat, p, est }) };
+    }
+    return json(est);
   } catch (e) {
     if (e instanceof LimitError) return json({ status: e.status }, e.http);
     return json({ status: 'unavailable' }, 502);

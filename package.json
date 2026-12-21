@@ -1,0 +1,9 @@
+{
+  "name": "autovaluate",
+  "private": true,
+  "description": "AutoValuate site. Static pages plus Cloudflare Pages Functions in /functions.",
+  "type": "module",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0"
+  }
+}

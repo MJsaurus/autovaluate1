@@ -4,18 +4,28 @@ Website for AutoValuate: independent **diminished value** and **total loss** veh
 
 ## Structure
 
-- `index.html`: homepage (matches the approved homepage mockup)
-- `estimate/index.html`: free-estimate intake form
-- `assets/css/site.css`: shared design system (colors, type, spacing, components). New pages should use it.
-- `assets/js/estimate.js`: estimator logic
-- `assets/img/`: site photography (WebP)
+- `index.html`: homepage
+- `estimate/`: free-estimate form (`assets/js/estimate.js`)
+- `sample-report/`: sample report (`assets/css/report.css`)
+- `order/`: post-purchase intake, uploads and progress (`assets/js/order.js`)
+- `admin/`: appraiser review queue (`assets/js/admin.js`), behind Cloudflare Access
+- `assets/css/site.css`: shared design system
+- `functions/`: Cloudflare Pages Functions (server code)
+  - `api/estimate.js`, `api/trims.js`: MarketCheck-backed estimate and trims, with strict usage limits
+  - `api/checkout.js`, `api/stripe-webhook.js`: purchase from a signed estimate; Stripe Checkout
+  - `api/order/`: order status, intake, uploads, report production steps
+  - `api/admin/`: review queue, approve, re-run steps, view files and draft reports
+  - `report.js`: the customer's finished report (`/report?id=…&t=…`)
+  - `lib/`: shared modules (orders in D1, AI document review, report math and rendering, Access check)
 
-Static site, no build step.
+## Order flow
 
-## Estimator data
+Free estimate → Buy (only when the estimate is at least $1,000) → payment → intake (details, repair estimate, photos or insurer valuation) → production (comps, AI document and photo review, calculation) → appraiser review and approval → customer views and saves the report.
 
-- **Vehicle data:** NHTSA vPIC (free, no API key). VIN decode, plus model lists filtered to cars, SUVs/vans, and trucks.
-- **Pricing:** not connected yet. `getEstimate()` in `assets/js/estimate.js` is the hook for MarketCheck. It should return `{ low, high }`. Until then, the results panel says live pricing is being connected.
+## Configuration (Cloudflare Pages → Settings, per environment)
+
+Bindings: `USAGE` (KV), `DB` (D1), `FILES` (R2).
+Variables: `MARKETCHECK_API_KEY`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `ORDER_SIGNING_KEY`, `ANTHROPIC_API_KEY`, `APPRAISER_NAME`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ADMIN_EMAILS`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and on preview only `PAYMENTS_BYPASS=on` (test purchases without Stripe; ignored on the production hostname).
 
 ## Local preview
 
@@ -23,14 +33,8 @@ Static site, no build step.
 python -m http.server 8787
 ```
 
-Then open http://localhost:8787. Use a server rather than opening the file directly, because the site uses root-relative paths (`/assets/...`).
+Then open http://localhost:8787. Server functions don't run locally.
 
 ## Deploy
 
-Hosted on Cloudflare Pages. Pushing to `main` triggers an automatic deploy.
-
-## Roadmap
-
-- MarketCheck: trims, comparable listings, preliminary estimate range
-- Report design and generation
-- Checkout and payment
+Hosted on Cloudflare Pages. Pushing to `main` deploys production; other branches deploy previews.

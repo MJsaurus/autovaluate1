@@ -412,8 +412,48 @@
     $('#r-meta').textContent = meta.join(' · ');
     $('#r-fault').hidden = !(p.type === 'dv' && p.atFault);
     $('#r-status').innerHTML = statusHtml(p, est);
+    renderBuy(p, est);
     $('#est-result').hidden = false;
     $('#est-result').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  /* ---------- buy a full report (only offered when the estimate shows meaningful value) ---------- */
+  function renderBuy(p, est) {
+    var box = $('#r-buy');
+    if (!est || !est.purchase || !est.purchase.token) { box.hidden = true; box.innerHTML = ''; return; }
+    var dv = p.type === 'dv';
+    box.innerHTML =
+      '<h4>Get your full report — $' + est.purchase.price + '</h4>' +
+      '<ul class="buy-list"><li>Every comparable vehicle, with mileage adjustments</li><li>Step-by-step ' + (dv ? 'diminished value' : 'market value') + ' calculation</li>' +
+      '<li>Reviewed and signed by a professional vehicle appraiser</li><li>Formatted to share with your insurance company</li></ul>' +
+      '<label class="check"><input type="checkbox" id="buy-terms"> <span>I agree to the <a href="/terms/" target="_blank" rel="noopener">Terms of Service</a> and understand reports are non-refundable.</span></label>' +
+      (dv && p.atFault ? '<label class="check"><input type="checkbox" id="buy-fault"> <span>I understand diminished value is generally only recoverable when another driver was at fault.</span></label>' : '') +
+      '<button type="button" class="button btn-dark buy-go" id="buy-go">Continue to secure payment</button>' +
+      '<div class="error" id="buy-err" hidden></div>' +
+      '<p class="est-note">After payment you’ll upload your ' + (dv ? 'repair estimate and photos of the damage' : 'insurer’s valuation') + '.</p>';
+    box.hidden = false;
+    $('#buy-go').addEventListener('click', function () { startCheckout(p, est); });
+  }
+  function startCheckout(p, est) {
+    var err = $('#buy-err'), btn = $('#buy-go');
+    err.hidden = true;
+    if (!$('#buy-terms').checked) { err.textContent = 'Please agree to the Terms of Service to continue.'; err.hidden = false; return; }
+    var fault = $('#buy-fault');
+    if (fault && !fault.checked) { err.textContent = 'Please confirm the at-fault acknowledgment to continue.'; err.hidden = false; return; }
+    btn.disabled = true; btn.textContent = 'Starting checkout…';
+    fetch('/api/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: est.purchase.token, terms: true, atFaultAck: fault ? fault.checked : false }) })
+      .then(function (r) { return r.json().catch(function () { return {}; }); })
+      .then(function (d) {
+        if (d && d.status === 'ok' && d.url) {
+          try { localStorage.setItem('av_last_order', JSON.stringify({ id: d.id, t: d.token, at: Date.now() })); } catch (e) { /* ignore */ }
+          location.href = d.url; return;
+        }
+        var msg = { expired: 'This estimate has expired. Please run it again.', payments_unavailable: 'Checkout isn’t open yet. Please check back soon.' }[d && d.status];
+        err.textContent = msg || 'Something went wrong starting checkout. Please try again.'; err.hidden = false;
+        btn.disabled = false; btn.textContent = 'Continue to secure payment';
+      })
+      .catch(function () { err.textContent = 'Couldn’t reach checkout. Check your connection and try again.'; err.hidden = false; btn.disabled = false; btn.textContent = 'Continue to secure payment'; });
   }
 
   function initSubmit() {
@@ -442,4 +482,11 @@
   var t = null;
   try { t = new URL(location.href).searchParams.get('type'); } catch (e) { /* ignore */ }
   setType(t);
+  // Back from a canceled checkout: show the same estimate again.
+  try {
+    if (new URL(location.href).searchParams.get('canceled')) {
+      var rp = JSON.parse(sessionStorage.getItem('av_estimate_request') || 'null'), re = JSON.parse(sessionStorage.getItem('av_estimate_result') || 'null');
+      if (rp && re && rp.type === state.type) renderResult(rp, re);
+    }
+  } catch (e) { /* ignore */ }
 })();
