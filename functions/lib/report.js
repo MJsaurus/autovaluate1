@@ -61,11 +61,12 @@ function seventeenC(clean, structural, ratio, miles) {
 export function computeReport(order, sel, ai, observedAt) {
   const p = order.estimate.p, it = order.intake || {}, v = p.vehicle;
   const flags = [];
-  if (sel.count < RULES.minComps) return { status: 'insufficient', comps: sel.count, flags: ['Only ' + sel.count + ' comparable listings within ' + RULES.radius + ' miles — report cannot be produced.'] };
+  const flag = (severity, area, summary, detail) => flags.push({ severity, area, summary, detail: detail || '' });
+  if (sel.count < RULES.minComps) return { status: 'insufficient', comps: sel.count, flags: [{ severity: 'high', area: 'Market data', summary: 'Not enough comparables to produce a report', detail: 'Only ' + sel.count + ' comparable listings within ' + RULES.radius + ' miles.' }] };
   const pick = pickComps(sel, p.mileage);
-  if (pick.comps.length < RULES.targetComps) flags.push('Limited local data: ' + pick.comps.length + ' comparables.');
-  if (sel.trimUnknown) flags.push('Trim unknown — all trims used without trim adjustment.');
-  if (sel.trimNoLocal) flags.push('Customer trim too rare locally to measure — all trims used, unadjusted.');
+  if (pick.comps.length < RULES.targetComps) flag('medium', 'Market data', 'Only ' + pick.comps.length + ' comparables', 'Fewer than ' + RULES.targetComps + ' local comparables were found, so the value rests on limited data.');
+  if (sel.trimUnknown) flag('medium', 'Market data', 'Trim unknown — all trims used', 'No trim was selected, so comparables of every trim were used without a trim adjustment.');
+  if (sel.trimNoLocal) flag('medium', 'Market data', 'Trim too rare locally — all trims used', 'Too few local listings of this trim to measure its price, so all trims were used without adjustment.');
 
   const base = {
     status: 'ok', type: order.type, reportId: order.id, observedAt,
@@ -81,39 +82,39 @@ export function computeReport(order, sel, ai, observedAt) {
   const docs = [ai.estimate, ai.letter].filter(Boolean);
   docs.forEach((d) => {
     const dv = d.vehicle || {};
-    if (dv.vin && base.vehicle.vin && dv.vin.toUpperCase() !== base.vehicle.vin) flags.push('VIN on ' + (d === ai.estimate ? 'repair estimate' : 'insurer letter') + ' (' + dv.vin + ') differs from intake VIN.');
-    if (dv.year && Number(dv.year) !== Number(v.year)) flags.push('Model year on documents (' + dv.year + ') differs from order (' + v.year + ').');
-    (d.concerns || []).forEach((c) => flags.push('AI: ' + c));
+    if (dv.vin && base.vehicle.vin && dv.vin.toUpperCase() !== base.vehicle.vin) flag('high', 'Documents', 'VIN on ' + (d === ai.estimate ? 'estimate' : 'insurer letter') + ' doesn’t match', 'Document VIN ' + dv.vin + ' vs order VIN ' + base.vehicle.vin + '.');
+    if (dv.year && Number(dv.year) !== Number(v.year)) flag('high', 'Documents', 'Model year on documents doesn’t match', 'Documents say ' + dv.year + '; the order says ' + v.year + '.');
+    (d.concerns || []).forEach((c) => aiFlag(flag, 'Documents', c));
   });
   const ph = ai.photos;
   const visualInspection = !!(ph && ph.damage_photo_count >= 3);
   if (ph) {
-    if (ph.damage_photo_count < 3) flags.push('Only ' + ph.damage_photo_count + ' photos clearly show damage — report will say no inspection was performed.');
-    if (ph.same_vehicle_as_reported === 'no') flags.push('Photos may not show the reported vehicle.');
-    if (ph.consistent_with_estimate === 'no') flags.push('Photo damage does not match the repair estimate.');
-    (ph.concerns || []).forEach((c) => flags.push('AI (photos): ' + c));
+    if (ph.damage_photo_count < 3) flag('medium', 'Photos', 'Only ' + ph.damage_photo_count + ' photos show damage', 'Fewer than 3 photos clearly show the damage, so the report says no inspection was performed.');
+    if (ph.same_vehicle_as_reported === 'no') flag('high', 'Photos', 'Photos may not be this vehicle', 'The AI could not match the photos to the reported vehicle.');
+    if (ph.consistent_with_estimate === 'no') flag('medium', 'Photos', 'Photo damage doesn’t match the estimate', 'The damage shown in the photos does not line up with the areas on the repair estimate.');
+    (ph.concerns || []).forEach((c) => aiFlag(flag, 'Photos', c));
   }
   base.visualInspection = visualInspection;
   base.photoSummary = ph ? ph.summary : '';
 
   if (order.type === 'dv') {
     const est = ai.estimate && ai.estimate.is_repair_estimate ? ai.estimate : null;
-    if (ai.estimate && !ai.estimate.is_repair_estimate) flags.push('Uploaded estimate does not look like a repair estimate.');
+    if (ai.estimate && !ai.estimate.is_repair_estimate) flag('high', 'Documents', 'Estimate upload isn’t a repair estimate', 'The AI did not recognize the uploaded file as a collision repair estimate.');
     const repairCost = est && est.repair_total > 0 ? est.repair_total : p.repairCost;
-    if (!(est && est.repair_total > 0)) flags.push('Repair total not read from the estimate — using customer-entered $' + num(p.repairCost) + '.');
-    else if (Math.abs(est.repair_total - p.repairCost) / p.repairCost > 0.25) flags.push('Estimate total $' + num(est.repair_total) + ' differs from customer-entered $' + num(p.repairCost) + '.');
+    if (!(est && est.repair_total > 0)) flag('high', 'Documents', 'Repair total not found on estimate', 'Using the customer-entered $' + num(p.repairCost) + ' instead.');
+    else if (Math.abs(est.repair_total - p.repairCost) / p.repairCost > 0.25) flag('low', 'Documents', 'Repair total differs from customer’s number', 'Estimate says $' + num(est.repair_total) + '; customer entered $' + num(p.repairCost) + '. The estimate total is used.');
     const structural = !!((est && est.structural.repaired) || p.structural === 'yes');
-    if (est && est.structural.repaired && p.structural === 'no') flags.push('Estimate shows structural repair; customer answered no.');
-    if (est && !est.structural.repaired && p.structural === 'yes') flags.push('Customer answered frame/structural repaired; estimate shows none.');
+    if (est && est.structural.repaired && p.structural === 'no') flag('high', 'Documents', 'Estimate shows structural repair', 'The customer answered no frame or structural repair; the estimate is used (structural base applied).');
+    if (est && !est.structural.repaired && p.structural === 'yes') flag('high', 'Documents', 'Customer says structural, estimate doesn’t', 'Structural base applied because the customer answered yes; confirm it against the estimate.');
     const airbags = !!((est && est.airbag_deployment.deployed) || p.airbags || (ph && ph.airbag_deployment_visible));
-    if (p.atFault) flags.push('Customer answered at fault (acknowledged at checkout).');
-    if (p.leased) flags.push('Leased vehicle.');
+    if (p.atFault) flag('low', 'Customer', 'Customer was at fault', 'They acknowledged at checkout that diminished value is generally not recoverable when at fault.');
+    if (p.leased) flag('low', 'Customer', 'Leased vehicle', '');
 
     const clean = round100(pick.median);
     const pe = { ...p, repairCost, structural: structural ? 'yes' : 'no', airbags };
     const loss = dvLossPct(pe, clean);
     const dv = Math.round(clean * loss);
-    if (dv < 1000) flags.push('Final diminished value $' + num(dv) + ' is under $1,000 (customer bought on estimate $' + num(order.estimate.est.low) + '–$' + num(order.estimate.est.high) + ').');
+    if (dv < 1000) flag('high', 'Value', 'Final value under $1,000', 'Diminished value came out at $' + num(dv) + '; the customer bought on an estimate of $' + num(order.estimate.est.low) + '–$' + num(order.estimate.est.high) + '.');
 
     const ratio = repairCost / clean;
     const seg = segmentOf(v.make);
@@ -155,14 +156,14 @@ export function computeReport(order, sel, ai, observedAt) {
 
   // total loss
   const letter = ai.letter && ai.letter.is_valuation_document ? ai.letter : null;
-  if (ai.letter && !ai.letter.is_valuation_document) flags.push('Uploaded insurer document does not look like a valuation.');
+  if (ai.letter && !ai.letter.is_valuation_document) flag('high', 'Documents', 'Insurer upload isn’t a valuation', 'The AI did not recognize the uploaded file as an insurer valuation.');
   const insurerValue = letter && (letter.insurer_vehicle_value || letter.base_value) ? (letter.insurer_vehicle_value || letter.base_value) : p.insurerOffer;
-  if (!(letter && (letter.insurer_vehicle_value || letter.base_value))) flags.push('Insurer vehicle value not read from the letter — using customer-entered $' + num(p.insurerOffer) + '.');
+  if (!(letter && (letter.insurer_vehicle_value || letter.base_value))) flag('high', 'Documents', 'Insurer value not found in letter', 'Using the customer-entered $' + num(p.insurerOffer) + ' instead.');
   const f = RULES.condition[p.condition] || 1;
   const marketValue = round100(pick.median * f);
   const lo = round100(quant(pick.vals, 0.25) * f), hi = round100(quant(pick.vals, 0.75) * f);
   const gap = marketValue - insurerValue;
-  if (gap < 1000) flags.push('Market value is only $' + num(gap) + ' above the insurer value (customer bought on estimate gap $' + num(order.estimate.est.gapLow) + '+).');
+  if (gap < 1000) flag('high', 'Value', 'Gap to insurer value under $1,000', 'Market value is $' + num(gap) + ' above the insurer value; the customer bought on an estimated gap of $' + num(order.estimate.est.gapLow) + '+.');
   return {
     ...base, flags,
     condition: p.condition, conditionFactor: f, notes: p.notes || '',
@@ -175,6 +176,10 @@ export function computeReport(order, sel, ai, observedAt) {
       rating: letter && letter.condition_rating, comps: (letter && letter.comparables) || [],
     },
   };
+}
+function aiFlag(flag, area, c) {
+  if (c && typeof c === 'object') flag(['high', 'medium', 'low'].includes(c.severity) ? c.severity : 'medium', area, c.summary || 'AI note', c.detail || '');
+  else if (c) flag('medium', area, String(c).slice(0, 80) + (String(c).length > 80 ? '…' : ''), String(c));
 }
 const pct = (x) => (Math.round(x * 1000) / 10).toFixed(1) + '%';
 function docEvidence(ev, fallback) { return ev && ev.length ? 'Estimate: ' + ev.slice(0, 2).join('; ').slice(0, 140) : fallback; }

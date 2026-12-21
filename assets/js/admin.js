@@ -1,22 +1,35 @@
-/* Appraiser review queue. Password sign-in; every admin API call re-checks the session cookie. */
+/* Appraiser review queue. Password sign-in; every admin API call re-checks the session cookie.
+   Built for a quick glance: tabs with counts, short flag headlines, details one click away. */
 (function () {
   'use strict';
   var $ = function (s) { return document.querySelector(s); };
-  var status = 'review', current = null;
+  var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
+  var orders = [], tab = 'review', current = null;
+
+  var TABS = [
+    { key: 'review', label: 'Needs review', match: function (o) { return o.status === 'review'; } },
+    { key: 'progress', label: 'In progress', match: function (o) { return o.status === 'processing' && !o.error; } },
+    { key: 'problems', label: 'Problems', match: function (o) { return o.status === 'failed' || (o.status === 'processing' && o.error); } },
+    { key: 'customer', label: 'Waiting on customer', match: function (o) { return o.status === 'paid' || o.status === 'needs_info' || o.status === 'pending_payment'; } },
+    { key: 'approved', label: 'Approved', match: function (o) { return o.status === 'approved'; } },
+    { key: 'all', label: 'All', match: function () { return true; } },
+  ];
+  var STATUS = { pending_payment: 'Awaiting payment', paid: 'Awaiting customer upload', processing: 'Building', review: 'Needs review',
+    approved: 'Approved', needs_info: 'Waiting on customer', failed: 'Problem' };
+
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function money(n) { return n == null ? '—' : '$' + Math.round(n).toLocaleString('en-US'); }
+  function when(s) { var d = new Date(s); return isNaN(d) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ', ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); }
   function api(path, opts) {
     return fetch(path, Object.assign({ credentials: 'same-origin' }, opts)).then(function (r) {
       return r.json().catch(function () { return { status: 'error' }; }).then(function (d) { d._http = r.status; return d; });
     });
   }
-  function authMsg(d) {
-    if (d._http === 401) { showLogin(); return 'Signed out.'; }
-    if (d.status === 'admin_not_configured') return 'Admin sign-in isn’t configured yet (ADMIN_PASSWORD).';
-    return 'Couldn’t load (' + esc(d.status) + ').';
-  }
-  function showLogin() { $('#app').hidden = true; $('#signout').hidden = true; $('#login').hidden = false; $('#pw').focus(); }
-  function showApp() { $('#login').hidden = true; $('#app').hidden = false; $('#signout').hidden = false; loadList(); }
+  function post(id, body) { return api('/api/admin/order?id=' + encodeURIComponent(id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+
+  /* ---------- sign-in ---------- */
+  function showLogin() { $('#app').hidden = true; $('#signout').hidden = true; $('#refresh').hidden = true; $('#login').hidden = false; $('#pw').focus(); }
+  function showApp() { $('#login').hidden = true; $('#app').hidden = false; $('#signout').hidden = false; $('#refresh').hidden = false; loadOrders(); }
   $('#login').addEventListener('submit', function (e) {
     e.preventDefault();
     var err = $('#login-err'); err.hidden = true;
@@ -27,106 +40,177 @@
     });
   });
   $('#signout').addEventListener('click', function () { api('/api/admin/login', { method: 'DELETE' }).then(showLogin); });
+  $('#refresh').addEventListener('click', function () { loadOrders(); });
 
-  function loadList() {
-    $('#list').innerHTML = '<li>Loading…</li>';
-    api('/api/admin/orders' + (status ? '?status=' + status : '')).then(function (d) {
-      if (d.status !== 'ok') { $('#list').innerHTML = '<li>' + authMsg(d) + '</li>'; return; }
-      if (!d.orders.length) { $('#list').innerHTML = '<li class="muted">Nothing here.</li>'; return; }
-      $('#list').innerHTML = d.orders.map(function (o) {
-        return '<li data-id="' + esc(o.id) + '"' + (current === o.id ? ' class="on"' : '') + '><b>' + esc(o.vehicle) + '</b><small>' + esc(o.id) + ' · ' + (o.type === 'dv' ? 'DV' : 'Total loss') +
-          ' · ' + esc(o.status) + (o.value != null ? ' · ' + money(o.value) : '') + '</small>' + (o.flags ? '<span class="pill warn">' + o.flags + ' flag' + (o.flags > 1 ? 's' : '') + '</span>' : '') +
-          (o.error ? '<span class="pill warn">error</span>' : '') + '<br><small>' + esc(o.name || o.email || '') + ' · ' + new Date(o.updated_at).toLocaleString() + '</small></li>';
-      }).join('');
-      Array.prototype.forEach.call(document.querySelectorAll('#list li[data-id]'), function (li) { li.addEventListener('click', function () { open(li.dataset.id); }); });
+  /* ---------- queue ---------- */
+  function loadOrders() {
+    $('#list').innerHTML = '<li class="empty" style="cursor:default;border:0">Loading…</li>';
+    api('/api/admin/orders').then(function (d) {
+      if (d._http === 401) return showLogin();
+      if (d.status !== 'ok') { $('#list').innerHTML = '<li class="empty" style="border:0">Couldn’t load orders (' + esc(d.status) + ').</li>'; return; }
+      orders = d.orders; renderTabs(); renderList();
+      if (current && !orders.some(function (o) { return o.id === current; })) current = null;
+      if (!current) renderEmptyDetail();
     });
   }
+  function renderTabs() {
+    $('#tabs').innerHTML = TABS.map(function (t) {
+      var n = orders.filter(t.match).length;
+      return '<button type="button" data-k="' + t.key + '"' + (t.key === tab ? ' class="on"' : '') + '>' + t.label + '<span class="n">' + n + '</span></button>';
+    }).join('');
+    $$('#tabs button').forEach(function (b) {
+      b.addEventListener('click', function () { tab = b.dataset.k; current = null; renderTabs(); renderList(); renderEmptyDetail(); });
+    });
+  }
+  function flagBadges(f, o) {
+    if (!f) return '';
+    var out = '';
+    if (f.high) out += '<span class="b high">' + f.high + ' need action</span>';
+    if (f.medium) out += '<span class="b medium">' + f.medium + ' to check</span>';
+    if (!f.high && !f.medium && o.status === 'review') out += '<span class="b ok">Nothing to check</span>';
+    if (o.error) out += '<span class="b high">Error</span>';
+    return out;
+  }
+  function renderList() {
+    var t = TABS.filter(function (x) { return x.key === tab; })[0];
+    var rows = orders.filter(t.match);
+    if (!rows.length) { $('#list').innerHTML = '<li class="empty" style="cursor:default;border:0">Nothing here.</li>'; return; }
+    $('#list').innerHTML = rows.map(function (o) {
+      return '<li data-id="' + esc(o.id) + '"' + (o.id === current ? ' class="on"' : '') + '><div class="row1"><span>' + esc(o.vehicle) + '</span><span>' + (o.value != null ? money(o.value) : '') + '</span></div>' +
+        '<div class="row2">' + (o.type === 'dv' ? 'Diminished value' : 'Total loss') + ' · ' + esc(o.name || o.email || 'No name yet') + ' · ' + when(o.updated_at) + '</div>' +
+        '<div class="badges">' + (tab === 'all' ? '<span class="b low">' + esc(STATUS[o.status] || o.status) + '</span>' : '') + flagBadges(o.flags, o) + '</div></li>';
+    }).join('');
+    $$('#list li[data-id]').forEach(function (li) { li.addEventListener('click', function () { open(li.dataset.id); }); });
+  }
+  function renderEmptyDetail() { $('#detail').innerHTML = '<div class="empty">Pick an order on the left.</div>'; }
 
+  /* ---------- one order ---------- */
   function open(id) {
     current = id;
-    Array.prototype.forEach.call(document.querySelectorAll('#list li'), function (li) { li.classList.toggle('on', li.dataset.id === id); });
-    $('#detail').innerHTML = 'Loading…';
+    $$('#list li').forEach(function (li) { li.classList.toggle('on', li.dataset.id === id); });
+    $('#detail').innerHTML = '<div class="empty">Loading…</div>';
     api('/api/admin/order?id=' + encodeURIComponent(id)).then(function (d) {
-      if (d.status !== 'ok') { $('#detail').innerHTML = authMsg(d); return; }
+      if (d._http === 401) return showLogin();
+      if (current !== id) return;
+      if (d.status !== 'ok') { $('#detail').innerHTML = '<div class="empty">Couldn’t load this order.</div>'; return; }
       renderDetail(d.order);
     });
+  }
+  function normFlag(f) {
+    if (f && typeof f === 'object') return { severity: f.severity || 'medium', area: f.area || '', summary: f.summary || '', detail: f.detail || '' };
+    var s = String(f || ''), area = /^AI \(photos\)/.test(s) ? 'Photos' : /^AI/.test(s) ? 'Documents' : '';
+    var text = s.replace(/^AI( \(photos\))?:\s*/, '');
+    return { severity: 'medium', area: area, summary: text.length > 80 ? text.slice(0, 78) + '…' : text, detail: text.length > 80 ? text : '' };
+  }
+  function item(f) {
+    return '<details class="it"><summary><span>' + esc(f.summary) + '</span><span class="area">' + esc(f.area) + '</span></summary>' + (f.detail ? '<p>' + esc(f.detail) + '</p>' : '<p>No further detail.</p>') + '</details>';
+  }
+  function attention(o) {
+    var fl = (o.flags || []).map(normFlag);
+    if (!fl.length) return '<div class="att"><div class="ok-line">' + (o.status === 'review' ? 'Nothing flagged. Skim the preview and approve.' : 'Nothing flagged.') + '</div></div>';
+    var by = function (s) { return fl.filter(function (f) { return f.severity === s; }); };
+    var hi = by('high'), md = by('medium'), lo = by('low');
+    var h = '<div class="att"><div class="att-h">' + (o.status === 'approved' ? 'Review notes' : 'Check before approving') + (hi.length ? ' <span class="b high">' + hi.length + ' need action</span>' : '') + (md.length ? ' <span class="b medium">' + md.length + ' to check</span>' : '') + (lo.length ? ' <span class="b low">' + lo.length + ' minor</span>' : '') + '</div>';
+    if (hi.length) h += '<div class="grp high"><h4>Needs action</h4>' + hi.map(item).join('') + '</div>';
+    if (md.length) h += '<div class="grp medium"><h4>Worth checking</h4>' + md.map(item).join('') + '</div>';
+    if (lo.length) h += '<details class="grp low"><summary>' + lo.length + ' minor note' + (lo.length > 1 ? 's' : '') + '</summary>' + lo.map(item).join('') + '</details>';
+    return h + '</div>';
   }
 
   function renderDetail(o) {
     var p = (o.estimate && o.estimate.p) || {}, v = p.vehicle || {}, it = o.intake || {}, R = o.report || null, ai = o.ai || {};
-    var html = '<h2 style="font-family:Manrope,Inter,sans-serif;margin:0 0 4px">' + esc([v.year, v.make, v.model, v.trim].filter(Boolean).join(' ')) + '</h2>' +
-      '<p class="muted" style="margin:0 0 12px">' + esc(o.id) + ' · ' + (o.type === 'dv' ? 'Diminished value' : 'Total loss') + ' · <b>' + esc(o.status) + '</b>' + (o.error ? ' · <span style="color:#a2483b">' + esc(o.error) + '</span>' : '') + '</p>';
-    if (o.flags && o.flags.length) html += '<div class="flags"><b>Check before approving</b><ul>' + o.flags.map(function (f) { return '<li>' + esc(f) + '</li>'; }).join('') + '</ul></div>';
+    var h = '<div class="d-head"><div><h2>' + esc([v.year, v.make, v.model, v.trim].filter(Boolean).join(' ')) + '</h2>' +
+      '<div class="d-sub">' + (o.type === 'dv' ? 'Diminished value' : 'Total loss') + ' · ' + esc(it.name || o.name || 'No name yet') + ' · ' + esc(o.id) + ' · ' + when(o.created_at) + (o.stripe_session === 'test-bypass' ? ' · test order' : '') + '</div></div>' +
+      '<span class="status ' + esc(o.status) + '">' + esc(STATUS[o.status] || o.status) + '</span></div>';
+    if (o.error) h += '<div class="notice" style="border-left-color:#a2352a"><strong>Stopped with an error.</strong>' + esc(o.error) + '</div>';
     if (R && R.status === 'ok') {
-      html += o.type === 'dv'
-        ? '<div class="big3"><div>Pre-loss value<b>' + money(R.cleanValue) + '</b></div><div>Loss %<b>' + (R.lossPct * 100).toFixed(1) + '%</b></div><div>Diminished value<b>' + money(R.dv) + '</b></div></div>'
-        : '<div class="big3"><div>Market value<b>' + money(R.marketValue) + '</b></div><div>Insurer value<b>' + money(R.insurerValue) + '</b></div><div>Difference<b>' + money(R.gap) + '</b></div></div>';
-    }
-    html += '<div class="actions">' +
+      h += o.type === 'dv'
+        ? '<div class="kpis"><div>Pre-loss value<b>' + money(R.cleanValue) + '</b></div><div>Loss<b>' + (R.lossPct * 100).toFixed(1) + '%</b></div><div>Diminished value<b>' + money(R.dv) + '</b></div></div>'
+        : '<div class="kpis"><div>Market value<b>' + money(R.marketValue) + '</b></div><div>Insurer value<b>' + money(R.insurerValue) + '</b></div><div>Difference<b>' + money(R.gap) + '</b></div></div>';
+    } else h += '<div style="height:14px"></div>';
+    h += '<div class="acts">' +
       (R && R.status === 'ok' ? '<a class="button btn-blue" target="_blank" rel="noopener" href="/api/admin/report?id=' + encodeURIComponent(o.id) + '">Preview report</a>' : '') +
       (o.status === 'review' ? '<button class="button btn-dark" id="a-approve">Approve and sign</button>' : '') +
-      (['review', 'failed', 'processing'].indexOf(o.status) !== -1 ? '<button class="button" style="border:1px solid #d3dfe4" id="a-info">Request info from customer</button>' : '') +
-      (['processing', 'failed'].indexOf(o.status) !== -1 ? '<button class="button" style="border:1px solid #d3dfe4" id="a-continue">Continue processing</button>' : '') +
-      (['review', 'failed', 'processing'].indexOf(o.status) !== -1 ? '<select id="a-from" style="height:42px;border:1px solid #d3dfe4;border-radius:5px;padding:0 8px"><option value="report">Recalculate</option><option value="photos">Re-read photos</option><option value="documents">Re-read documents</option><option value="comps">Re-pull comps</option></select><button class="button" style="border:1px solid #d3dfe4" id="a-rerun">Re-run</button>' : '') +
+      (['review', 'failed', 'processing'].indexOf(o.status) !== -1 ? '<button class="button ghost" id="a-info">Ask customer for info</button>' : '') +
+      (['processing', 'failed'].indexOf(o.status) !== -1 ? '<button class="button ghost" id="a-continue">Finish building</button>' : '') +
       '</div><div class="msg" id="a-msg"></div>';
-    html += '<h3>Customer</h3><dl class="kv"><dt>Name</dt><dd>' + esc(it.name || o.name || '—') + '</dd><dt>Email</dt><dd>' + esc(it.email || o.email || '—') + '</dd>' +
-      '<dt>Date of loss</dt><dd>' + esc(it.dateOfLoss || '—') + '</dd><dt>VIN</dt><dd>' + esc(it.vin || v.vin || '—') + '</dd><dt>Insurer / claim</dt><dd>' + esc([it.insurer, it.claimNumber].filter(Boolean).join(' · ') || '—') + '</dd>' +
-      '<dt>Estimate answers</dt><dd>' + esc(o.type === 'dv'
-        ? 'Repair $' + (p.repairCost || 0).toLocaleString() + ' · frame: ' + p.structural + ' · airbags: ' + (p.airbags ? 'yes' : 'no') + ' · prior: ' + p.priorDamage + (p.atFault ? ' · AT FAULT' : '') + (p.leased ? ' · leased' : '')
-        : 'Offer $' + (p.insurerOffer || 0).toLocaleString() + ' · condition: ' + p.condition + ' · prior: ' + p.priorDamage + (p.notes ? ' · ' + p.notes : '')) + '</dd>' +
-      '<dt>Paid</dt><dd>' + esc(o.paid_at ? new Date(o.paid_at).toLocaleString() : '—') + (o.stripe_session === 'test-bypass' ? ' (test)' : '') + '</dd></dl>';
-    var files = o.files || [];
-    var photos = files.filter(function (f) { return f.kind === 'photo'; }), docs = files.filter(function (f) { return f.kind !== 'photo'; });
-    var fileUrl = function (f) { return '/api/admin/file?key=' + encodeURIComponent(f.key); };
-    html += '<h3>Documents</h3><div class="doclist">' + (docs.length ? docs.map(function (f) { return '<a target="_blank" rel="noopener" href="' + fileUrl(f) + '">' + esc(f.kind) + ': ' + esc(f.name) + '</a>'; }).join('') : '<span class="muted">None</span>') + '</div>';
-    html += '<h3>Photos (' + photos.length + ')</h3><div class="thumbs">' + photos.map(function (f) { return '<a target="_blank" rel="noopener" href="' + fileUrl(f) + '"><img loading="lazy" src="' + fileUrl(f) + '" alt=""></a>'; }).join('') + '</div>';
-    if (ai.estimate) html += '<h3>AI: repair estimate</h3><pre>' + esc(['Total: ' + money(ai.estimate.repair_total), 'Structural: ' + (ai.estimate.structural.repaired ? 'YES — ' + ai.estimate.structural.evidence.join('; ') : 'no'),
-      'Airbags: ' + (ai.estimate.airbag_deployment.deployed ? 'YES — ' + ai.estimate.airbag_deployment.evidence.join('; ') : 'no'),
-      'Welded panels: ' + (ai.estimate.welded_panels_replaced.replaced ? 'yes — ' + ai.estimate.welded_panels_replaced.evidence.join('; ') : 'no'),
-      'Areas: ' + ai.estimate.damage_areas.join(', '), '', ai.estimate.summary].join('\n')) + '</pre>';
-    if (ai.letter) html += '<h3>AI: insurer document</h3><pre>' + esc(['Provider: ' + (ai.letter.provider || '—'), 'Vehicle value: ' + money(ai.letter.insurer_vehicle_value), 'Settlement: ' + money(ai.letter.settlement_amount),
-      'DV offer: ' + money(ai.letter.diminished_value_offer), 'Comparables: ' + ai.letter.comparables.length, '', ai.letter.summary].join('\n')) + '</pre>';
-    if (ai.photos) html += '<h3>AI: photos</h3><pre>' + esc(['Damage photos: ' + ai.photos.damage_photo_count + ' of ' + ai.photos.photos.length, 'Matches estimate: ' + ai.photos.consistent_with_estimate,
-      'Same vehicle: ' + ai.photos.same_vehicle_as_reported, 'Airbags visible: ' + (ai.photos.airbag_deployment_visible ? 'yes' : 'no'), 'Structural indicators: ' + (ai.photos.structural_indicators.join('; ') || 'none'), '', ai.photos.summary].join('\n')) + '</pre>';
-    $('#detail').innerHTML = html;
+    if (['review', 'failed', 'processing'].indexOf(o.status) !== -1) {
+      h += '<details class="more"><summary>Re-run a step</summary><div class="row"><select id="a-from"><option value="report">Recalculate (free)</option><option value="photos">Re-read photos (AI)</option><option value="documents">Re-read documents (AI)</option><option value="comps">Re-pull comps (market data)</option></select><button class="ghost" id="a-rerun">Re-run</button></div></details>';
+    }
+    h += attention(o);
 
+    h += '<details class="sec"><summary>Customer and claim</summary><dl class="kv">' +
+      '<dt>Name</dt><dd>' + esc(it.name || o.name || '—') + '</dd><dt>Email</dt><dd>' + esc(it.email || o.email || '—') + '</dd>' +
+      '<dt>Date of loss</dt><dd>' + esc(it.dateOfLoss || '—') + '</dd><dt>VIN</dt><dd>' + esc(it.vin || v.vin || '—') + '</dd>' +
+      '<dt>Insurer / claim</dt><dd>' + esc([it.insurer, it.claimNumber].filter(Boolean).join(' · ') || '—') + '</dd>' +
+      '<dt>Their answers</dt><dd>' + esc(o.type === 'dv'
+        ? 'Repair $' + Number(p.repairCost || 0).toLocaleString() + ' · frame: ' + p.structural + ' · airbags: ' + (p.airbags ? 'yes' : 'no') + ' · prior damage: ' + p.priorDamage + (p.atFault ? ' · at fault' : '') + (p.leased ? ' · leased' : '')
+        : 'Offer $' + Number(p.insurerOffer || 0).toLocaleString() + ' · condition: ' + p.condition + ' · prior damage: ' + p.priorDamage + (p.notes ? ' · ' + p.notes : '')) + '</dd>' +
+      '<dt>Paid</dt><dd>' + esc(o.paid_at ? when(o.paid_at) : '—') + (o.stripe_session === 'test-bypass' ? ' (test, no charge)' : '') + '</dd></dl></details>';
+
+    var files = o.files || [], fileUrl = function (f) { return '/api/admin/file?key=' + encodeURIComponent(f.key); };
+    var photos = files.filter(function (f) { return f.kind === 'photo'; }), docs = files.filter(function (f) { return f.kind !== 'photo'; });
+    var KIND = { estimate: 'Repair estimate', letter: 'Insurer document' };
+    h += '<details class="sec"><summary>Documents and photos (' + docs.length + ' + ' + photos.length + ')</summary><div class="doclist">' +
+      (docs.length ? docs.map(function (f) { return '<a target="_blank" rel="noopener" href="' + fileUrl(f) + '">' + esc(KIND[f.kind] || f.kind) + ': ' + esc(f.name) + '</a>'; }).join('') : '<span class="muted">No documents</span>') +
+      '</div><div class="thumbs">' + photos.map(function (f) { return '<a target="_blank" rel="noopener" href="' + fileUrl(f) + '"><img loading="lazy" src="' + fileUrl(f) + '" alt=""></a>'; }).join('') + '</div></details>';
+
+    var aiHtml = '';
+    if (ai.estimate) {
+      var e = ai.estimate;
+      aiHtml += '<h4 style="margin:6px 0 2px">Repair estimate</h4><dl class="kv"><dt>Total</dt><dd>' + money(e.repair_total) + '</dd>' +
+        '<dt>Structural repair</dt><dd>' + (e.structural.repaired ? 'Yes — ' + esc(e.structural.evidence.join('; ')) : 'No') + '</dd>' +
+        '<dt>Airbags deployed</dt><dd>' + (e.airbag_deployment.deployed ? 'Yes — ' + esc(e.airbag_deployment.evidence.join('; ')) : 'No') + '</dd>' +
+        '<dt>Welded panels</dt><dd>' + (e.welded_panels_replaced.replaced ? 'Yes — ' + esc(e.welded_panels_replaced.evidence.join('; ')) : 'No') + '</dd>' +
+        '<dt>Damage areas</dt><dd>' + esc((e.damage_areas || []).join(', ') || '—') + '</dd></dl><p>' + esc(e.summary) + '</p>';
+    }
+    if (ai.letter) {
+      var l = ai.letter;
+      aiHtml += '<h4 style="margin:6px 0 2px">Insurer document</h4><dl class="kv"><dt>Type</dt><dd>' + esc(l.document_type || l.provider || '—') + '</dd><dt>Vehicle value</dt><dd>' + money(l.insurer_vehicle_value) + '</dd>' +
+        '<dt>Settlement</dt><dd>' + money(l.settlement_amount) + '</dd><dt>DV offer</dt><dd>' + money(l.diminished_value_offer) + '</dd><dt>Their comparables</dt><dd>' + (l.comparables || []).length + '</dd></dl><p>' + esc(l.summary) + '</p>';
+    }
+    if (ai.photos) {
+      var ph = ai.photos;
+      aiHtml += '<h4 style="margin:6px 0 2px">Photos</h4><dl class="kv"><dt>Show damage</dt><dd>' + ph.damage_photo_count + ' of ' + (ph.photos || []).length + '</dd><dt>Match the estimate</dt><dd>' + esc(ph.consistent_with_estimate) + '</dd>' +
+        '<dt>Same vehicle</dt><dd>' + esc(ph.same_vehicle_as_reported) + '</dd><dt>Structural signs</dt><dd>' + esc((ph.structural_indicators || []).join('; ') || 'None seen') + '</dd></dl><p>' + esc(ph.summary) + '</p>';
+    }
+    if (aiHtml) h += '<details class="sec ai"><summary>What the AI read</summary>' + aiHtml + '</details>';
+    $('#detail').innerHTML = h;
+    wire(o);
+  }
+
+  function wire(o) {
     var msg = $('#a-msg');
-    var act = function (body, confirmText) {
-      if (confirmText && !confirm(confirmText)) return;
-      msg.textContent = 'Working…';
-      api('/api/admin/order?id=' + encodeURIComponent(o.id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (d) {
-        if (d.status === 'ok' && body.action === 'rerun') { runAll(); return; }
-        if (d.status === 'ok') { msg.textContent = 'Done.'; loadList(); open(o.id); }
-        else msg.textContent = 'Result: ' + d.status + (d.code ? ' (' + d.code + ')' : '');
-      });
-    };
-    if ($('#a-approve')) $('#a-approve').addEventListener('click', function () { act({ action: 'approve' }, 'Approve and sign this report? The customer will be able to view it immediately.'); });
-    if ($('#a-info')) $('#a-info').addEventListener('click', function () {
-      var m = prompt('What should the customer provide? They’ll see this on their order page.'); if (m) act({ action: 'needs_info', message: m });
-    });
+    var after = function () { loadOrders(); open(o.id); };
     var runAll = function () {
-      msg.textContent = 'Processing… (this can take a few minutes)';
+      msg.textContent = 'Building… this can take a few minutes.';
       (function next() {
-        api('/api/admin/order?id=' + encodeURIComponent(o.id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'continue' }) }).then(function (d) {
-          if (d.status === 'processing' && !d.done) { msg.textContent = 'Finished step: ' + d.step + '…'; return next(); }
-          if (d.status === 'busy') { msg.textContent = 'Another tab is running a step; retrying…'; return setTimeout(next, 5000); }
-          msg.textContent = d.done ? 'Done: ' + d.status : 'Stopped: ' + d.status + (d.code ? ' (' + d.code + ')' : '');
-          loadList(); open(o.id);
+        post(o.id, { action: 'continue' }).then(function (d) {
+          if (d.status === 'processing' && !d.done) { msg.textContent = 'Building… finished ' + d.step + '.'; return next(); }
+          if (d.status === 'busy') { msg.textContent = 'Another tab is working on it; retrying…'; return setTimeout(next, 5000); }
+          msg.textContent = d.done ? 'Done.' : 'Stopped: ' + d.status + (d.code ? ' (' + d.code + ')' : '');
+          after();
         });
       })();
     };
-    if ($('#a-continue')) $('#a-continue').addEventListener('click', runAll);
-    if ($('#a-rerun')) $('#a-rerun').addEventListener('click', function () {
+    var on = function (id, fn) { var el = $('#' + id); if (el) el.addEventListener('click', fn); };
+    on('a-approve', function () {
+      if (!confirm('Approve and sign this report? The customer can view it right away.')) return;
+      msg.textContent = 'Approving…';
+      post(o.id, { action: 'approve' }).then(function (d) { msg.textContent = d.status === 'ok' ? 'Approved.' : 'Couldn’t approve (' + d.status + ').'; after(); });
+    });
+    on('a-info', function () {
+      var m = prompt('What should the customer send or fix? They’ll see this on their order page.');
+      if (!m) return;
+      post(o.id, { action: 'needs_info', message: m }).then(function (d) { msg.textContent = d.status === 'ok' ? 'Sent to the customer’s order page.' : 'Couldn’t send (' + d.status + ').'; after(); });
+    });
+    on('a-continue', runAll);
+    on('a-rerun', function () {
       var from = $('#a-from').value;
-      act({ action: 'rerun', from: from }, from === 'report' ? null : 'Re-running this step uses AI or market-data credits. Continue?');
+      if (from !== 'report' && !confirm('This uses AI or market-data credits. Re-run?')) return;
+      post(o.id, { action: 'rerun', from: from }).then(function (d) { if (d.status === 'ok') runAll(); else msg.textContent = 'Couldn’t re-run (' + d.status + ').'; });
     });
   }
 
-  Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function (b) {
-    b.addEventListener('click', function () {
-      Array.prototype.forEach.call(document.querySelectorAll('#tabs button'), function (x) { x.classList.toggle('on', x === b); });
-      status = b.dataset.s; loadList();
-    });
-  });
   api('/api/admin/login').then(function (d) { if (d.signedIn) showApp(); else showLogin(); });
 })();

@@ -9,6 +9,9 @@ const MAX_DOC_BYTES = 22 * 1024 * 1024; // stays under the 32 MB request limit a
 
 const nul = (t) => ({ type: [t, 'null'] });
 const strList = { type: 'array', items: { type: 'string' } };
+const concernList = { type: 'array', items: { type: 'object', properties: {
+  severity: { type: 'string', enum: ['high', 'medium', 'low'] }, summary: { type: 'string' }, detail: { type: 'string' },
+}, required: ['severity', 'summary', 'detail'], additionalProperties: false } };
 const obj = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
 const vehicleSchema = obj({ year: nul('integer'), make: nul('string'), model: nul('string'), trim: nul('string'), vin: nul('string'), mileage: nul('integer') });
 
@@ -27,7 +30,7 @@ const ESTIMATE_SCHEMA = obj({
   airbag_deployment: obj({ deployed: { type: 'boolean' }, evidence: strList }),
   damage_areas: strList,
   summary: { type: 'string' },
-  concerns: strList,
+  concerns: concernList,
 });
 
 const LETTER_SCHEMA = obj({
@@ -49,7 +52,7 @@ const LETTER_SCHEMA = obj({
   condition_rating: nul('string'),
   comparables: { type: 'array', items: obj({ description: { type: 'string' }, mileage: nul('integer'), price: nul('number'), adjusted_price: nul('number'), location: nul('string') }) },
   summary: { type: 'string' },
-  concerns: strList,
+  concerns: concernList,
 });
 
 const PHOTOS_SCHEMA = obj({
@@ -61,10 +64,17 @@ const PHOTOS_SCHEMA = obj({
   structural_indicators: strList,
   same_vehicle_as_reported: { type: 'string', enum: ['yes', 'no', 'unclear'] },
   summary: { type: 'string' },
-  concerns: strList,
+  concerns: concernList,
 });
 
-const SYSTEM = `You review documents for AutoValuate, an independent vehicle valuation service. A professional appraiser uses your findings to prepare diminished value and total loss valuation reports, and reviews every report before it is released, so accuracy matters more than completeness: report what the documents actually show, use null when a value is not present, and list anything ambiguous, illegible, inconsistent or suspicious under "concerns" rather than guessing.`;
+const SYSTEM = `You review documents for AutoValuate, an independent vehicle valuation service. A professional appraiser uses your findings to prepare diminished value and total loss valuation reports, and reviews every report before it is released, so accuracy matters more than completeness: report what the documents actually show, use null when a value is not present, and put anything ambiguous, illegible, inconsistent or suspicious under "concerns" rather than guessing.
+
+The appraiser reads "concerns" at a glance, so keep them few and useful: at most 5, most important first, and leave out trivia. For each one:
+- severity "high": could change the value or make the report wrong or hard to defend (for example the wrong vehicle, a document that isn't what it should be, missing pages, an unclear repair total, uncertainty about structural repair or airbags).
+- severity "medium": worth verifying but unlikely to change the value.
+- severity "low": minor gaps.
+- summary: a plain headline of 10 words or fewer.
+- detail: one or two sentences explaining it.`;
 
 function vehicleLine(order) {
   const v = (order.estimate && order.estimate.p && order.estimate.p.vehicle) || {};
